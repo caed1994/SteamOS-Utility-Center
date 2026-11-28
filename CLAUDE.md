@@ -102,7 +102,7 @@ PC for its status over Wi-Fi and has no cable to the PC in normal use.
 | Display | ST7701, 480 x 480 RGB; direct mode with two frame buffers in PSRAM; bounce buffers of 40 rows |
 | Pixel clock | 12 MHz in the boot animation, 16 MHz awake, 8 MHz in standby. 4 MHz showed each line twice |
 | Backlight | GPIO4, LEDC 5 kHz, 10 bit, inverted. 5 % is the lowest steady level. It cannot go dark |
-| CPU clock | 240 MHz awake, 80 MHz in standby (`panel_clock.c`). Below 80 the PSRAM slows. No light sleep |
+| CPU clock | 240 MHz awake, 80 MHz in standby (`panel_clock.c`). Below 80 the PSRAM slows. No light sleep. A standby after the timeout on the cable keeps 240 (`clock_may_rest` in `main.c`): the owner saw its cover flicker slightly at 80 MHz, and a standby by the key did not. The key standby stops Wi-Fi and the poll of the PC. The cause is not measured; a late copy into the bounce buffers is a guess |
 | I2C bus | SDA GPIO47, SCL GPIO48: TCA9554 0x20, AXP2101 0x34, PCF85063 0x51, QMI8658 0x6B, GT911, audio codecs |
 | Upper key (PWR) | EXIO4 through a BSS138, high while pressed. A short press toggles the standby |
 | Lower key (BOOT) | GPIO0, low while pressed. A short press opens the start page |

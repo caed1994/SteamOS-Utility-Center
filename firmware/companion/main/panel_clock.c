@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The clock of the CPU: 240 MHz while the display is awake, 80 while it
-// sleeps.
+// sleeps. A sleep after the set time on the cable keeps 240: see
+// clock_may_rest in main.c.
 //
 // Asked for: less power while the display sleeps. Without this file the
 // CPU runs at 240 MHz at all times, in a sleep too, where nothing draws.

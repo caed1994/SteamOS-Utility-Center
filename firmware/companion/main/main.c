@@ -92,6 +92,9 @@ static atomic_uint radio_back_ms;
 /* Whether a lift wakes a display that went dark after the set time. The
  * setting, as the screen sets it; see panel_motion.c. */
 static atomic_bool lift_wake;
+/* Whether a cable feeds the panel, as the network task reads it every five
+ * seconds. See clock_may_rest. */
+static atomic_bool on_cable;
 /* The firmware the PC offers and this panel takes, see panel_update.c, and
  * whether an update runs. The network task alone writes the offer; the
  * flag is read by ui_tick, which keeps the display on while it is set. */
@@ -351,6 +354,20 @@ static void standby_clock(bool now)
  * sound queue and the log line cannot drift apart between them. by_hand
  * is read only on the way down; on the way up the reason is over.
  */
+/* Whether a sleeping display runs the CPU at the low speed.
+ *
+ * A sleep after the set time keeps the radio and the poll of the PC, and a
+ * sleep by the button stops both. On the cable, the cover of a sleep after
+ * the set time flickered slightly at the low speed, and that of a sleep by
+ * the button did not. Why is not measured. A copy into the bounce buffers
+ * that comes late is a guess: the radio uses PSRAM too, and the driver
+ * starts such a frame again. On the cable the low speed saves nothing that
+ * counts, so that sleep keeps the full speed there. */
+static bool clock_may_rest(bool by_hand)
+{
+    return by_hand || !atomic_load(&on_cable);
+}
+
 static void display_sleeping(bool sleep,bool by_hand)
 {
     if(sleep==atomic_load(&display_asleep))return;
@@ -363,10 +380,10 @@ static void display_sleeping(bool sleep,bool by_hand)
     esp_err_t err=panel_display_standby(sleep,display_brightness);
     if(err!=ESP_OK){
         ESP_LOGW("panel_power","Standby change failed: %s",esp_err_to_name(err));
-        if(!sleep)panel_clock_low(true);
+        if(!sleep)panel_clock_low(clock_may_rest(atomic_load(&asleep_by_hand)));
         return;
     }
-    if(sleep)panel_clock_low(true);
+    if(sleep)panel_clock_low(clock_may_rest(by_hand));
     atomic_store(&display_asleep,sleep);
     atomic_store(&asleep_by_hand,sleep && by_hand);
     /* The accelerometer watches a sleep after the timeout, with the
@@ -520,7 +537,11 @@ static void ui_tick(lv_timer_t *timer)
      * PC is still asked. So a dark display copies the state once for each
      * step of it, and not at every tick. */
     bool due=history&&panel_history_due(history,now_ms);
-    if(atomic_load(&display_asleep))standby_clock(false);
+    if(atomic_load(&display_asleep)){
+        standby_clock(false);
+        /* A cable plugged in or pulled out during a sleep. */
+        panel_clock_low(clock_may_rest(atomic_load(&asleep_by_hand)));
+    }
     if(atomic_load(&display_asleep)&&!due)return;
     /* The frames in movement, counted in this task by the events of the
      * display, for the health line of the network task. See
@@ -1702,6 +1723,7 @@ static void network_task(void *arg)
             panel_supply_t supply;int percent;bool charging;
             panel_battery_read(&supply,&percent,&charging);
             bool cable=panel_battery_cable();
+            atomic_store(&on_cable,cable);
             /* The voltages, the temperature of the chip and its charger,
              * for the page of the panel. */
             panel_power_detail_t detail;

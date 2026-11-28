@@ -284,13 +284,62 @@ class SleepTest(unittest.TestCase):
     def test_low_speed_only_once_the_display_is_down(self):
         door = self.door()
         self.assertLess(door.index("panel_display_standby("),
-                        door.index("if(sleep)panel_clock_low(true);"))
+                        door.index("if(sleep)panel_clock_low(clock_may_rest(by_hand));"))
 
     def test_a_display_that_did_not_come_up_goes_back_to_low_speed(self):
         failed = re.search(r"if\(err!=ESP_OK\)\{(.*?)\n    \}", self.door(),
                            re.S)
         self.assertIsNotNone(failed)
-        self.assertIn("if(!sleep)panel_clock_low(true);", failed.group(1))
+        self.assertIn(
+            "if(!sleep)panel_clock_low(clock_may_rest(atomic_load(&asleep_by_hand)));",
+            failed.group(1))
+
+    @unittest.skipUnless(compiler(), "no C compiler here")
+    def test_only_a_sleep_after_the_set_time_on_the_cable_keeps_full_speed(self):
+        """The rule of main.c, built on its own and asked.
+
+        On the cable the cover of that sleep flickered at the low speed. A
+        sleep by the button, and each sleep on the battery, still rests.
+        """
+        rule = body(self.main(), "static bool clock_may_rest(bool by_hand)")
+        program = ("#include <stdatomic.h>\n#include <stdbool.h>\n"
+                   "#include <stdio.h>\n#include <string.h>\n"
+                   "static atomic_bool on_cable;\n" + rule + "\n"
+                   "int main(int argc,char **argv){\n"
+                   "  atomic_store(&on_cable,strcmp(argv[1],\"cable\")==0);\n"
+                   "  printf(\"%d\",clock_may_rest(strcmp(argv[2],\"hand\")==0));\n"
+                   "  return argc==3?0:1;}\n")
+        where = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, where, True)
+        source = os.path.join(where, "rule.c")
+        with open(source, "w", encoding="utf-8") as handle:
+            handle.write(program)
+        built = subprocess.run([compiler(), "-Wall", "-Wextra", "-Werror", "-o",
+                                os.path.join(where, "rule"), source],
+                               capture_output=True, text=True)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        for supply, reason, rests in (("cable", "timeout", "0"),
+                                      ("cable", "hand", "1"),
+                                      ("battery", "timeout", "1"),
+                                      ("battery", "hand", "1")):
+            with self.subTest(supply=supply, reason=reason):
+                said = subprocess.run([os.path.join(where, "rule"), supply, reason],
+                                      capture_output=True, text=True)
+                self.assertEqual(said.stdout, rests)
+
+    def test_a_sleep_follows_the_cable(self):
+        """A cable plugged in or pulled out during a sleep changes the
+        speed at the next tick, and the network task gives the cable."""
+        tick = body(self.main(), "static void ui_tick(lv_timer_t *timer)")
+        asleep = re.search(r"if\(atomic_load\(&display_asleep\)\)\{\s*"
+                           r"standby_clock\(false\);(.*?)\n    \}", tick, re.S)
+        self.assertIsNotNone(asleep)
+        asleep = asleep.group(1)
+        self.assertIn(
+            "panel_clock_low(clock_may_rest(atomic_load(&asleep_by_hand)));", asleep)
+        network = body(self.main(), "static void network_task(void *arg)")
+        self.assertRegex(network, r"bool cable=panel_battery_cable\(\);\s*"
+                                  r"atomic_store\(&on_cable,cable\);")
 
     def test_the_clock_is_set_up_before_the_display_starts(self):
         start = body(self.main(), "void app_main(void)")

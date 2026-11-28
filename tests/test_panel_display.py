@@ -300,7 +300,7 @@ class StandbyClockTest(unittest.TestCase):
 
     def test_each_tick_of_a_sleep_asks_for_it(self):
         body = self.function(self.source("main.c"), "static void ui_tick(")
-        ask = body.index("if(atomic_load(&display_asleep))standby_clock(false);")
+        ask = body.index("if(atomic_load(&display_asleep)){\n        standby_clock(false);")
         self.assertLess(ask, body.index(
             "if(atomic_load(&display_asleep)&&!due)return;"))
 
