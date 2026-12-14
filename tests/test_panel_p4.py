@@ -219,6 +219,16 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(values.get(key), value, key)
 
 
+class DisplayTest(unittest.TestCase):
+    """Facts of the display that the board showed."""
+
+    def test_lvgl_does_not_swap_the_bytes_of_a_pixel(self):
+        # With the swap, the dark theme came out brown with green text.
+        code = no_comments(read(os.path.join(P4_MAIN, "p4_display.c")))
+        self.assertRegex(code, r"#define\s+PANEL_SWAP_BYTES\s+false\b")
+        self.assertRegex(code, r"\.swap_bytes\s*=\s*PANEL_SWAP_BYTES\b")
+
+
 class UpdateTest(unittest.TestCase):
     """The P4 panel takes no update until the PC offers an image for it."""
 

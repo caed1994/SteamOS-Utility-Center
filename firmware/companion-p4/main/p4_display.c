@@ -49,11 +49,10 @@ static bool is_asleep;
     ((P4_LCD_H_RES + PANEL_HSYNC_BACK + PANEL_HSYNC_PULSE + PANEL_HSYNC_FRONT) * \
      (P4_LCD_V_RES + PANEL_VSYNC_BACK + PANEL_VSYNC_PULSE + PANEL_VSYNC_FRONT))
 
-/* The examples of Elecrow swap the two bytes of each RGB565 pixel for this
- * panel, and so does this. The first picture on the board shows whether
- * that is right: with the wrong order, white stays white and every colour
- * is wrong. */
-#define PANEL_SWAP_BYTES true
+/* The DPI panel reads each RGB565 pixel in the byte order of the CPU, so
+ * LVGL must not swap the two bytes. With the swap, the board showed the
+ * dark theme as a brown background with light green text. */
+#define PANEL_SWAP_BYTES false
 
 #define BACKLIGHT_SLEEP_PERCENT 5
 
