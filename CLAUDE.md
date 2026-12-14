@@ -44,6 +44,7 @@ needs that file.
 | `decky/` | the Game Mode plugin (TypeScript and `main.py`) |
 | `firmware/companion/` | the wall panel firmware (ESP-IDF, LVGL) |
 | `firmware/companion/preview/` | host builds of the screen with LVGL: checks and a preview |
+| `firmware/companion-p4/` | the wall panel firmware for the Elecrow CrowPanel Advanced 9" (ESP32-P4, board V1.2): the logic of `firmware/companion/main` with its own `p4_` board files, CI `companion-p4-firmware.yml`, image in `prebuilt/` (`tests/test_panel_p4.py`) |
 | `firmware/led-client/` | the LED bar firmware, PlatformIO, ESP8266 or ESP32 |
 | `scripts/` | appliers, installer parts, flash and log tools |
 | `install.sh`, `uninstall.sh` | install by module (`modules.py`): `led`, `pegboard`, `power`, `cec`, `companion`, `system` |

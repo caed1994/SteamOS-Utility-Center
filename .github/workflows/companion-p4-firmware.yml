@@ -1,0 +1,160 @@
+# SPDX-FileCopyrightText: 2026 caed1994
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Builds the wall panel firmware for the Elecrow CrowPanel Advanced 9 inch
+# (ESP32-P4) and puts the image back in the repository.
+#
+# The firmware of this board is the logic of firmware/companion/main with
+# its own board code from firmware/companion-p4. So this job runs on a
+# change in either place. companion-firmware.yml builds the Waveshare board,
+# and nothing here changes a file that it reads or writes.
+#
+# The image goes to firmware/companion-p4/prebuilt with the fingerprint of
+# its source. See companion.p4_firmware_fingerprint.
+
+name: Wall panel firmware, Elecrow board
+
+on:
+  push:
+    paths:
+      - 'firmware/companion-p4/**'
+      - '!firmware/companion-p4/prebuilt/**'
+      - 'firmware/companion/main/**'
+      - 'firmware/companion/partitions.csv'
+      - '.github/workflows/companion-p4-firmware.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  # The commit step reads the state of the Waveshare build. See there.
+  actions: read
+
+concurrency:
+  # One build for each branch. A second push while this runs replaces it.
+  group: companion-p4-firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+
+    steps:
+      - name: Check out this branch
+        uses: actions/checkout@v4
+
+      - name: Let git read a checkout that another user made
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Build the firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$IDF_PATH/export.sh"
+          cd firmware/companion-p4
+          # The number of this build and its commit go into the image. The
+          # run numbers of this job are a sequence of their own, so they
+          # can only be compared with other images of this board.
+          export PANEL_BUILD="$GITHUB_RUN_NUMBER"
+          export PANEL_COMMIT="${GITHUB_SHA:0:7}"
+          idf.py set-target esp32p4
+          idf.py build
+          echo "===== the components the build used ====="
+          grep -E '^  [a-z_/]+:$|^    version:' dependencies.lock || true
+
+      - name: Put the image where the PC looks for it
+        shell: bash
+        run: |
+          set -euo pipefail
+          build=firmware/companion-p4/build
+          out=firmware/companion-p4/prebuilt
+          mkdir -p "$out/bootloader" "$out/partition_table"
+          cp "$build/bootloader/bootloader.bin"               "$out/bootloader/"
+          cp "$build/partition_table/partition-table.bin"     "$out/partition_table/"
+          cp "$build/ota_data_initial.bin"                    "$out/"
+          cp "$build/steamos_companion.bin"                   "$out/"
+          # The fingerprint includes dependencies.lock, which the build above
+          # writes. The commit step commits that file with the image, so the
+          # repository then holds the source of this fingerprint.
+          PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=server python3 -c \
+            'from steamos_utility_center import companion; print(companion.p4_firmware_fingerprint("."))' \
+            > "$out/built-from"
+          ( cd "$out" && sha256sum bootloader/bootloader.bin \
+              partition_table/partition-table.bin ota_data_initial.bin \
+              steamos_companion.bin > SHA256SUMS )
+          ls -l "$out"
+
+      # A crash dump can be read only with the ELF of that exact build.
+      - name: Keep the ELF, so a crash dump can be read
+        uses: actions/upload-artifact@v4
+        with:
+          name: companion-p4-elf-${{ github.sha }}
+          path: firmware/companion-p4/build/steamos_companion.elf
+          retention-days: 90
+          if-no-files-found: error
+
+      # A push that changes firmware/companion/main starts this job and the
+      # Waveshare job together, and both commit to this branch. The
+      # Waveshare job pushes one time with no retry, so its push fails if
+      # this job pushes first. This job thus waits until that run of the
+      # same commit is complete, and then puts its commit on top.
+      - name: Wait for the Waveshare build of this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'WAIT'
+          import json
+          import os
+          import time
+          import urllib.request
+
+          url = "%s/repos/%s/actions/workflows/companion-firmware.yml/runs?head_sha=%s" % (
+              os.environ["GITHUB_API_URL"], os.environ["GITHUB_REPOSITORY"],
+              os.environ["GITHUB_SHA"])
+          request = urllib.request.Request(url, headers={
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json"})
+          end = time.time() + 45 * 60
+          while True:
+              with urllib.request.urlopen(request, timeout=30) as answer:
+                  runs = json.load(answer)["workflow_runs"]
+              busy = [run["id"] for run in runs if run["status"] != "completed"]
+              if not busy:
+                  print("no Waveshare build of this commit is running")
+                  break
+              if time.time() > end:
+                  print("the Waveshare build is still running, push now")
+                  break
+              print("waiting for the Waveshare build", busy)
+              time.sleep(20)
+          WAIT
+
+      - name: Commit it, if it changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add firmware/companion-p4/prebuilt firmware/companion-p4/dependencies.lock
+          if git diff --cached --quiet; then
+            echo "the image is the same as the one already here"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit \
+            -m "Build the Elecrow wall panel firmware for ${GITHUB_SHA:0:7}" \
+            -m "The image for the CrowPanel Advanced 9 inch (ESP32-P4), built from the firmware in this commit. built-from holds the fingerprint of that source, with the dependencies.lock of this build." \
+            -m "Written by .github/workflows/companion-p4-firmware.yml. A push made with GITHUB_TOKEN starts no further run, so this commit does not build again."
+          # Another commit can come to this branch during the build. The
+          # commit above changes files of this job only, so it goes on top.
+          for try in 1 2 3 4 5; do
+            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+              exit 0
+            fi
+            sleep $((try * 10))
+            git fetch origin "${GITHUB_REF_NAME}"
+            git rebase FETCH_HEAD
+          done
+          echo "the push failed five times"
+          exit 1

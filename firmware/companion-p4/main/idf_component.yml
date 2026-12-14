@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 caed1994
+# SPDX-License-Identifier: GPL-3.0-or-later
+## IDF Component Manager Manifest File
+dependencies:
+  lvgl/lvgl:
+    version: "9.5.0"
+    public: true
+  espressif/esp_lvgl_port: "2.9.0"
+  espressif/esp_lcd_touch: "1.2.1"
+  espressif/esp_lcd_touch_gt911: "1.2.1"
+  espressif/esp_lcd_ek79007: "1.0.2"
+  # The Wi-Fi of the ESP32-C6 beside the P4. These two versions are the
+  # ones of the Wi-Fi examples of Elecrow for this board.
+  espressif/esp_hosted: "2.7.0"
+  espressif/esp_wifi_remote: "0.16.1"

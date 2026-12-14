@@ -22,3 +22,7 @@ firmware/companion/build/
 firmware/companion/sdkconfig
 firmware/companion/sdkconfig.old
 firmware/companion/managed_components/
+firmware/companion-p4/build/
+firmware/companion-p4/sdkconfig
+firmware/companion-p4/sdkconfig.old
+firmware/companion-p4/managed_components/

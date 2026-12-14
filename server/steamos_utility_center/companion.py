@@ -352,6 +352,20 @@ FIRMWARE_SOURCE = ("main", "CMakeLists.txt", "partitions.csv",
                    "sdkconfig.defaults", "dependencies.lock")
 
 
+# The Elecrow CrowPanel Advanced 9" (ESP32-P4) builds the logic of
+# firmware/companion/main in a project of its own. Its image is in that
+# project, so that no file of the Waveshare board changes. Its fingerprint
+# covers the shared logic and its own board code.
+P4_FIRMWARE_DIR = os.path.join("firmware", "companion-p4")
+P4_PREBUILT_DIR = os.path.join(P4_FIRMWARE_DIR, "prebuilt")
+P4_FIRMWARE_SOURCE = (os.path.join(FIRMWARE_DIR, "main"),
+                      os.path.join(FIRMWARE_DIR, "partitions.csv"),
+                      os.path.join(P4_FIRMWARE_DIR, "main"),
+                      os.path.join(P4_FIRMWARE_DIR, "CMakeLists.txt"),
+                      os.path.join(P4_FIRMWARE_DIR, "sdkconfig.defaults"),
+                      os.path.join(P4_FIRMWARE_DIR, "dependencies.lock"))
+
+
 def firmware_fingerprint(root="."):
     """One hash of every file the firmware build reads.
 
@@ -361,9 +375,20 @@ def firmware_fingerprint(root="."):
     The same function answers in three places: the CI job that writes the
     stamp, the page that compares it, and the test that holds the two equal.
     """
+    return _fingerprint(root, [os.path.join(FIRMWARE_DIR, name)
+                               for name in sorted(FIRMWARE_SOURCE)])
+
+
+def p4_firmware_fingerprint(root="."):
+    """The same hash for the build of the Elecrow board."""
+    return _fingerprint(root, sorted(P4_FIRMWARE_SOURCE))
+
+
+def _fingerprint(root, sources):
+    """One hash of these files, and of the files in these directories."""
     digest = hashlib.sha256()
-    for name in sorted(FIRMWARE_SOURCE):
-        start = os.path.join(root, FIRMWARE_DIR, name)
+    for name in sources:
+        start = os.path.join(root, name)
         if os.path.isfile(start):
             found = [start]
         else:
