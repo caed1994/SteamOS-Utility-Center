@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 caed1994
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Writes the wall panel's firmware to a Waveshare ESP32-S3-Touch-LCD-4B.
+# Writes the wall panel's firmware to a Waveshare ESP32-S3-Touch-LCD-4B or
+# to an Elecrow CrowPanel Advanced 9 inch (ESP32-P4). The USB id of the port
+# tells which board it is.
 #
 #   ./scripts/flash-companion.sh /dev/ttyACM0 [image directory]
 #
@@ -13,7 +15,8 @@
 # update takes it.
 #
 # The image that comes with this version is in firmware/companion/prebuilt,
-# built by CI from the firmware beside it, and that is the default. The panel
+# or firmware/companion-p4/prebuilt for the Elecrow board. CI builds it from
+# the firmware beside it, and that is the default. The panel
 # page passes the directory rather than leaving it to this script: the page
 # knows whether a build of your own is there, and one decider is one answer.
 #
@@ -64,7 +67,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
 
 PORT="${1:-}"
-BUILD="${2:-$REPO/firmware/companion/prebuilt}"
 
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -86,7 +88,13 @@ say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 #
 # A machine with no udevadm gets no check and a line saying so, rather than
 # a refusal to flash a board that is probably right.
+#
+# The Elecrow board is an ESP32-P4 behind a CH340K serial chip. Many boards
+# have that chip, so esptool must then find a P4 with --chip. It resets the
+# board first, which a board with a CH340 allows for exactly this.
 ESPRESSIF="303a"
+CH340K="1a86:7522"
+BOARD="waveshare"
 if command -v udevadm >/dev/null 2>&1; then
     PROPERTIES="$(udevadm info --query=property --name="$PORT" 2>/dev/null)"
     VENDOR="$(printf '%s\n' "$PROPERTIES" | sed -n 's/^ID_VENDOR_ID=//p' | head -1)"
@@ -100,15 +108,32 @@ if command -v udevadm >/dev/null 2>&1; then
     baud rate is a number with nothing behind it. Asking for $USB_BAUD,
     which asks esptool to change nothing."
     fi
-    if [[ -n "$VENDOR" && "${VENDOR,,}" != "$ESPRESSIF" ]]; then
+    if [[ "${VENDOR,,}:${PRODUCT,,}" == "$CH340K" ]]; then
+        BOARD="elecrow-p4"
+    elif [[ -n "$VENDOR" && "${VENDOR,,}" != "$ESPRESSIF" ]]; then
         die "$PORT is not an Espressif board. It reports ${MODEL:-vendor $VENDOR}.
-The panel is an ESP32-S3 and shows up as an Espressif device. Look at
+The Waveshare panel is an ESP32-S3 and shows up as an Espressif device.
+The Elecrow panel shows up as a QinHeng CH340. Look at
   ls -l /dev/serial/by-id/
-and use the one whose name holds Espressif."
+and use the one whose name holds Espressif or 1a86."
     fi
 else
     say "No udevadm here, so nothing checked which board is on $PORT."
 fi
+
+# The chip, the offset of its bootloader and the image of each board. The
+# bootloader of an ESP32-P4 starts at 0x2000, that of an ESP32-S3 at 0x0.
+# The partition table is the same for both boards.
+if [[ "$BOARD" == "elecrow-p4" ]]; then
+    CHIP="esp32p4"
+    BOOT_AT="0x2000"
+    SOURCE="firmware/companion-p4"
+    say "This is the Elecrow panel (ESP32-P4 behind a CH340)."
+else
+    BOOT_AT="0x0"
+    SOURCE="firmware/companion"
+fi
+BUILD="${2:-$REPO/$SOURCE/prebuilt}"
 
 # The four parts of an image, at the offsets the partition table gives.
 # OTADATA is the empty otadata, which makes the first of the two slots the
@@ -120,7 +145,7 @@ APPLICATION="$BUILD/steamos_companion.bin"
 for part in "$BOOTLOADER" "$PARTITIONS" "$OTADATA" "$APPLICATION"; do
     [[ -f "$part" ]] || die "no firmware in $BUILD ($(basename "$part") is missing).
 Update the panel, which brings the image, or build one yourself:
-  cd firmware/companion && idf.py set-target esp32s3 && idf.py build"
+  cd $SOURCE && idf.py set-target $CHIP && idf.py build"
 done
 
 # A virtual environment keeps its packages in a directory for the Python
@@ -147,7 +172,7 @@ write_it() {
     "$VENV/bin/python" -m esptool --chip "$CHIP" --port "$PORT" --baud "$BAUD" \
         --before default_reset --after hard_reset write_flash \
         --flash_mode dio --flash_freq 80m --flash_size 16MB \
-        0x0 "$BOOTLOADER" \
+        "$BOOT_AT" "$BOOTLOADER" \
         0x8000 "$PARTITIONS" \
         0xf000 "$OTADATA" \
         0x20000 "$APPLICATION"

@@ -1886,20 +1886,50 @@ IMAGE_STALE = "stale"               # shipped, and not from this firmware
 IMAGE_NONE = "none"
 
 
-def companion_image(source_dir):
+# The USB id of the serial chip of the Elecrow board, a CH340K. The
+# Waveshare board has the USB of its ESP32-S3. scripts/flash-companion.sh
+# reads the same id.
+ELECROW_USB = (0x1A86, 0x7522)
+
+
+def companion_board(port):
+    """The board on this port, from the USB id of the port.
+
+    A port with no USB id gives the Waveshare board, the first board of
+    this panel. The flash script refuses a port of a third vendor.
+    """
+    if not port:
+        return companion_module.BOARD_WAVESHARE
+    for one in serialport.list_ports():
+        if os.path.realpath(one["device"]) == os.path.realpath(port):
+            if (one["vid"], one["pid"]) == ELECROW_USB:
+                return companion_module.BOARD_ELECROW_P4
+            break
+    return companion_module.BOARD_WAVESHARE
+
+
+def companion_source(board=None):
+    """The firmware project of this board, relative to the source."""
+    board = board or companion_module.BOARD_WAVESHARE
+    return companion_module.BOARDS[board][0]
+
+
+def companion_image(source_dir, board=None):
     """Returns (directory, state) for the image a flash would write.
 
     A build made here wins. Somebody who ran idf.py means the thing they
     just built, and no fingerprint of ours can be more current than that.
+    Each board has its own project, so its own build and image.
     """
-    here = os.path.join(source_dir, companion_module.BUILD_DIR)
+    board = board or companion_module.BOARD_WAVESHARE
+    project, fingerprint = companion_module.BOARDS[board]
+    here = os.path.join(source_dir, project, "build")
     if companion_module.image_is_complete(here):
         return here, IMAGE_BUILT_HERE
-    shipped = os.path.join(source_dir, companion_module.PREBUILT_DIR)
+    shipped = os.path.join(source_dir, project, "prebuilt")
     if not companion_module.image_is_complete(shipped):
         return "", IMAGE_NONE
-    if (companion_module.image_stamp(shipped)
-            != companion_module.firmware_fingerprint(source_dir)):
+    if companion_module.image_stamp(shipped) != fingerprint(source_dir):
         return shipped, IMAGE_STALE
     return shipped, IMAGE_SHIPPED
 

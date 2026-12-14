@@ -5849,7 +5849,8 @@ class CompanionPageTest(unittest.TestCase):
     def _with_image(self, state=None, where="/tmp/companion-image"):
         state = ledpanel.IMAGE_SHIPPED if state is None else state
         was = ledpanel.companion_image
-        ledpanel.companion_image = lambda source_dir: (where, state)
+        ledpanel.companion_image = (
+            lambda source_dir, board=None: (where, state))
         self.addCleanup(setattr, ledpanel, "companion_image", was)
 
     def _answer(self, yes):

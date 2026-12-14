@@ -21,14 +21,17 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "server"))
+sys.path.insert(0, os.path.join(REPO, "gui"))
 
 from steamos_utility_center import companion  # noqa: E402
+import ledpanel  # noqa: E402
 
 SHARED = os.path.join(REPO, "firmware", "companion", "main")
 P4 = os.path.join(REPO, "firmware", "companion-p4")
@@ -326,6 +329,166 @@ class WorkflowTest(unittest.TestCase):
         text = self.workflow("companion-p4-firmware.yml")
         wait = text.index("workflows/companion-firmware.yml/runs")
         self.assertLess(wait, text.index("git push"))
+
+
+class FlashBoardTest(unittest.TestCase):
+    """scripts/flash-companion.sh finds the board from the USB id.
+
+    Nothing here writes a board. udevadm and the Python of esptool are
+    shell scripts, and the second one records what it was asked to do.
+    """
+
+    SCRIPT = os.path.join(REPO, "scripts", "flash-companion.sh")
+
+    # The Python of the esptool environment: esptool is there, and each
+    # call goes to the record.
+    VENV_PYTHON = "#!/bin/sh\necho \"$*\" >> \"$RECORD\"\nexit 0\n"
+
+    def run_it(self, vendor, product, image=True):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        tools = os.path.join(root, "bin")
+        os.makedirs(tools)
+        self.write(os.path.join(tools, "udevadm"),
+                   "#!/bin/sh\necho ID_VENDOR_ID=%s\necho ID_MODEL_ID=%s\n"
+                   "echo ID_MODEL=Some_Board\n" % (vendor, product))
+        venv = os.path.join(root, ".local", "share",
+                            "steamos-utility-center", "esptool", "bin")
+        os.makedirs(venv)
+        self.write(os.path.join(venv, "python"), self.VENV_PYTHON)
+        record = os.path.join(root, "record")
+        open(record, "w").close()
+        port = os.path.join(root, "ttyFake")
+        open(port, "w").close()
+        command = ["bash", self.SCRIPT, port]
+        if image:
+            build = os.path.join(root, "image")
+            for part in companion.IMAGE_PARTS:
+                path = os.path.join(build, part)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                open(path, "w").close()
+            command.append(build)
+        prefix = []
+        if os.geteuid() == 0:
+            os.chmod(root, 0o755)
+            for top, folders, files in os.walk(root):
+                for name in [top] + [os.path.join(top, one)
+                                     for one in folders + files]:
+                    os.chown(name, 65534, 65534)
+            prefix = ["setpriv", "--reuid=65534", "--regid=65534",
+                      "--clear-groups"]
+        place = dict(os.environ, HOME=root, RECORD=record,
+                     PATH="%s:%s" % (tools, os.environ["PATH"]))
+        done = subprocess.run(prefix + command, capture_output=True,
+                              text=True, env=place, timeout=60)
+        with open(record) as handle:
+            return done, handle.read(), root
+
+    def write(self, path, text):
+        with open(path, "w") as handle:
+            handle.write(text)
+        os.chmod(path, 0o755)
+
+    def test_the_elecrow_board_gets_the_p4_and_its_bootloader_offset(self):
+        done, calls, root = self.run_it("1a86", "7522")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--chip esp32p4", calls)
+        self.assertIn("0x2000 %s/image/bootloader/bootloader.bin" % root,
+                      calls)
+        self.assertIn("0x20000 %s/image/steamos_companion.bin" % root, calls)
+
+    def test_the_waveshare_board_keeps_the_s3_and_0x0(self):
+        done, calls, root = self.run_it("303a", "1001")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--chip esp32s3", calls)
+        self.assertIn("0x0 %s/image/bootloader/bootloader.bin" % root, calls)
+
+    def test_another_ch340_is_refused(self):
+        done, calls, _root = self.run_it("1a86", "7523")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("not an Espressif board", done.stderr)
+        self.assertNotIn("esptool", calls)
+
+    def test_the_elecrow_board_takes_its_own_image(self):
+        done, calls, _root = self.run_it("1a86", "7522", image=False)
+        self.assertIn(os.path.join("firmware", "companion-p4", "prebuilt"),
+                      done.stderr + calls)
+        self.assertNotIn(os.path.join("firmware", "companion", "prebuilt"),
+                         done.stderr + calls)
+
+    def test_the_script_and_the_page_know_the_same_chip(self):
+        text = read(self.SCRIPT)
+        self.assertIn('CH340K="%04x:%04x"' % ledpanel.ELECROW_USB, text)
+
+
+class PageBoardTest(unittest.TestCase):
+    """The panel page writes the image of the board on the port."""
+
+    def ports(self, *found):
+        was = ledpanel.serialport.list_ports
+        ledpanel.serialport.list_ports = lambda: [
+            {"device": device, "vid": vid, "pid": pid}
+            for device, vid, pid in found]
+        self.addCleanup(setattr, ledpanel.serialport, "list_ports", was)
+
+    def test_the_board_follows_the_usb_id(self):
+        self.ports(("/dev/ttyUSB0", 0x1A86, 0x7522),
+                   ("/dev/ttyACM0", 0x303A, 0x1001))
+        self.assertEqual(ledpanel.companion_board("/dev/ttyUSB0"),
+                         companion.BOARD_ELECROW_P4)
+        self.assertEqual(ledpanel.companion_board("/dev/ttyACM0"),
+                         companion.BOARD_WAVESHARE)
+        self.assertEqual(ledpanel.companion_board("/dev/ttyACM7"),
+                         companion.BOARD_WAVESHARE)
+        self.assertEqual(ledpanel.companion_board(None),
+                         companion.BOARD_WAVESHARE)
+
+    def tree(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        shutil.copytree(P4, os.path.join(root, companion.P4_FIRMWARE_DIR),
+                        ignore=shutil.ignore_patterns(
+                            "build", "prebuilt", "managed_components"))
+        shutil.copytree(SHARED, os.path.join(root, companion.FIRMWARE_DIR,
+                                             "main"))
+        return root
+
+    def image(self, root, where, stamp):
+        for part in companion.IMAGE_PARTS:
+            path = os.path.join(root, where, part)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").close()
+        with open(os.path.join(root, where, companion.STAMP_NAME), "w",
+                  encoding="utf-8") as handle:
+            handle.write(stamp + "\n")
+
+    def test_the_p4_image_with_its_stamp_is_written(self):
+        root = self.tree()
+        self.image(root, companion.P4_PREBUILT_DIR,
+                   companion.p4_firmware_fingerprint(root))
+        self.assertEqual(
+            ledpanel.companion_image(root, companion.BOARD_ELECROW_P4),
+            (os.path.join(root, companion.P4_PREBUILT_DIR),
+             ledpanel.IMAGE_SHIPPED))
+
+    def test_the_waveshare_stamp_does_not_pass_for_the_p4(self):
+        root = self.tree()
+        self.image(root, companion.P4_PREBUILT_DIR,
+                   companion.firmware_fingerprint(root))
+        self.assertEqual(
+            ledpanel.companion_image(root, companion.BOARD_ELECROW_P4)[1],
+            ledpanel.IMAGE_STALE)
+
+    def test_the_waveshare_image_is_not_one_for_the_p4(self):
+        root = self.tree()
+        self.image(root, companion.PREBUILT_DIR,
+                   companion.firmware_fingerprint(root))
+        self.assertEqual(
+            ledpanel.companion_image(root, companion.BOARD_ELECROW_P4),
+            ("", ledpanel.IMAGE_NONE))
+        self.assertEqual(
+            ledpanel.companion_image(root)[0],
+            os.path.join(root, companion.PREBUILT_DIR))
 
 
 if __name__ == "__main__":

@@ -164,6 +164,7 @@ Notes for the checks:
 - CI (`.github/workflows/companion-firmware.yml`) runs on each push that changes `firmware/companion/`. It builds in `espressif/idf:v5.5.5` and runs the screen checks.
 - CI then commits "Build the wall panel firmware for <sha>" with the image in `prebuilt/`. Always fetch and rebase on `origin/experimental` before a push.
 - The owner flashes the image that CI made: the button "Flash the panel" in the control panel, or `scripts/flash-companion.sh /dev/ttyACM0`. The panel also takes it over Wi-Fi.
+- The flash script and the panel page find the board from the USB id of the port. `303a` is the Waveshare board: ESP32-S3, bootloader at 0x0. `1a86:7522` is the Elecrow board: CH340K, ESP32-P4, bootloader at 0x2000, image in `firmware/companion-p4/prebuilt`.
 - Logs of the board come from the owner: `/var/lib/steamos-utility-center/source/scripts/panel-log.sh /dev/ttyACM0 20`. Ask for a log or a photo when a fact of the board is missing.
 - A crash dump: `tools/panel-backtrace.py` with the ELF from the artifact of the CI run.
 - A local firmware build is optional, because CI builds each push. In the cloud container it needs esp-idf v5.5.5 and the xtensa tool chain from GitHub.

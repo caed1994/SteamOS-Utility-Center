@@ -219,7 +219,7 @@ class CompanionPage:
             "The image that came with this version is here. Press the button "
             "and the board is written.",
         ledpanel.IMAGE_BUILT_HERE:
-            "A build you made yourself is in firmware/companion/build, and "
+            "A build you made yourself is in %(source)s/build, and "
             "the button writes that one rather than the one that came with "
             "this version.",
         ledpanel.IMAGE_STALE:
@@ -229,12 +229,25 @@ class CompanionPage:
         ledpanel.IMAGE_NONE:
             "No image here. Update this panel under App Settings, which "
             "brings one. Or build it yourself with ESP-IDF v5.5 in "
-            "firmware/companion.",
+            "%(source)s.",
     }
 
+    def _companion_board(self):
+        """The board on the port in the field. Each has its own image.
+
+        The line about the image is built before the field of the port,
+        and a new theme builds the page again with no menu of ports yet.
+        """
+        if (not hasattr(self, "companion_port")
+                or "companion-port" not in self._menus):
+            return ledpanel.companion_board(None)
+        return ledpanel.companion_board(self._companion_port_value())
+
     def _companion_build_state(self):
-        _where, state = ledpanel.companion_image(SOURCE_DIR)
-        return self.IMAGE_SAYS[state]
+        board = self._companion_board()
+        _where, state = ledpanel.companion_image(SOURCE_DIR, board)
+        return self.IMAGE_SAYS[state] % {
+            "source": ledpanel.companion_source(board)}
 
     def _load_companion_ports(self):
         """Puts what is plugged in on the list, keeping the choice if it is
@@ -279,6 +292,10 @@ class CompanionPage:
             self.companion_port_said.configure(
                 text="Nothing is plugged in at %s. Use a data cable, at the "
                      "programming socket." % chosen)
+        # The board on the port chooses the image, so the line about the
+        # image follows the port.
+        self._say_on_companion("companion_build",
+                               self._companion_build_state())
 
     def _build_companion_board(self, parent):
         inner = self._companion_card(parent, "The board")
@@ -304,6 +321,8 @@ class CompanionPage:
         # the next window. tests/test_panel_live.py walks the window for
         # them, and it found this one.
         self.companion_port = tk.StringVar()
+        self.companion_port.trace_add(
+            "write", lambda *_args: self._say_companion_port())
         self._field(row, "companion-port", self.companion_port, [],
                     DEFAULT_BOARD_PORT,
                     width=ROW_FIELD_WIDTH).pack(side="left",
@@ -349,9 +368,11 @@ class CompanionPage:
         a wall with nothing to say why.
         """
         port = self._companion_port_value() or DEFAULT_BOARD_PORT
-        where, state = ledpanel.companion_image(SOURCE_DIR)
+        board = ledpanel.companion_board(port)
+        where, state = ledpanel.companion_image(SOURCE_DIR, board)
         if state in (ledpanel.IMAGE_NONE, ledpanel.IMAGE_STALE):
-            self._say("Flash the panel", self.IMAGE_SAYS[state])
+            self._say("Flash the panel", self.IMAGE_SAYS[state] % {
+                "source": ledpanel.companion_source(board)})
             return
         asked = dialogs.Dialog(
             self.root, "Flash the panel",

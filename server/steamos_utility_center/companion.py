@@ -384,6 +384,15 @@ def p4_firmware_fingerprint(root="."):
     return _fingerprint(root, sorted(P4_FIRMWARE_SOURCE))
 
 
+# The boards of the panel. Each has its firmware project, with a build of
+# your own in build/ and the image of CI in prebuilt/, and the fingerprint
+# of its source.
+BOARD_WAVESHARE = "waveshare"
+BOARD_ELECROW_P4 = "elecrow-p4"
+BOARDS = {BOARD_WAVESHARE: (FIRMWARE_DIR, firmware_fingerprint),
+          BOARD_ELECROW_P4: (P4_FIRMWARE_DIR, p4_firmware_fingerprint)}
+
+
 def _fingerprint(root, sources):
     """One hash of these files, and of the files in these directories."""
     digest = hashlib.sha256()

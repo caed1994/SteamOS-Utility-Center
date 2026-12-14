@@ -101,7 +101,11 @@ class LayoutTest(unittest.TestCase):
         self.assertIn('0x%x "$OTADATA"' % table["otadata"][3], text)
         self.assertIn('0x%x "$APPLICATION"' % table["ota_0"][3], text)
         self.assertIn('0x8000 "$PARTITIONS"', text)
-        self.assertIn('0x0 "$BOOTLOADER"', text)
+        self.assertIn('"$BOOT_AT" "$BOOTLOADER"', text)
+        # The bootloader of the ESP32-S3 starts at 0x0, that of the P4 at
+        # 0x2000. Both end before the table at 0x8000.
+        self.assertIn('BOOT_AT="0x0"', text)
+        self.assertIn('BOOT_AT="0x2000"', text)
 
     def test_the_bootloader_falls_back(self):
         self.assertRegex(read("firmware", "companion", "sdkconfig.defaults"),
