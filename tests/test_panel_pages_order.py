@@ -225,7 +225,7 @@ class StorageTest(unittest.TestCase):
         self.assertIsNotNone(arrange)
         self.assertIn("int place=panel_pages_band_place(page_order,page_hidden,i);", arrange.group(1))
         self.assertIn("lv_obj_add_flag(band_pages[i],LV_OBJ_FLAG_HIDDEN)", arrange.group(1))
-        self.assertIn("lv_obj_set_x(band_pages[i],place*480)", arrange.group(1))
+        self.assertIn("lv_obj_set_x(band_pages[i],place*PAGE_STEP)", arrange.group(1))
         # The band starts on the first page that is shown.
         self.assertIn("band_arrange(panel_pages_band_page(page_order,page_hidden,0));", ui)
 

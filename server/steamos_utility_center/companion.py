@@ -95,6 +95,10 @@ PAIR_ID = re.compile(r"^%s/([0-9a-f]{16})$" % PAIR_PATH)
 # battery clock and asks no time server.
 NONCE_HEADER = "X-Panel-Nonce"
 AUTH_HEADER = "X-Panel-Auth"
+# The board of a panel other than the Waveshare board, for the image that
+# the service offers it. A panel with no such header is a Waveshare board.
+# See panel_update.h.
+BOARD_HEADER = "X-Panel-Board"
 NONCE_BYTES = 16
 
 # How many nonces stay open at one time.
@@ -438,7 +442,8 @@ def image_stamp(where):
 # The service offers the image that a flash over USB would write: the one CI
 # built, in the copy of the toolbox the installer keeps, and only while its
 # stamp matches the source beside it. A clone that runs this service from
-# its own tree offers the image of that tree.
+# its own tree offers the image of that tree. Each board gets the image of
+# its own project: see BOARD_HEADER.
 #
 # The panel takes it only when the number of the build is higher than its
 # own, and only when the offer carries a signature with the token: the
@@ -492,30 +497,38 @@ def build_number(version):
     return int(found.group(0)) if found else 0
 
 
-def offer_signature(token, build, size, sha256):
-    """What the panel checks an offer against. See panel_update.c."""
+def offer_signature(token, build, size, sha256, board=""):
+    """What the panel checks an offer against. See panel_update.c.
+
+    The offer for the Waveshare board names no board, which is the form
+    that older firmware of that board takes.
+    """
     message = "firmware\n%d\n%d\n%s" % (build, size, sha256)
+    if board:
+        message += "\n" + board
     return hmac.new(token.encode(), message.encode(),
                     hashlib.sha256).hexdigest()
 
 
 class FirmwareOffer:
-    """The image the service offers, read once for each image.
+    """The image the service offers to one board, read once for each image.
 
     The fingerprint of the source and the SHA-256 of the image take a moment
     each, and the panel asks every three seconds. So both are read again
     only when the image on the disk changes.
     """
 
-    def __init__(self, roots=OFFER_ROOTS):
+    def __init__(self, roots=OFFER_ROOTS, board=BOARD_WAVESHARE):
         self.roots = roots
+        self.board = board
+        self._project, self._fingerprint = BOARDS[board]
         self._seen = None
         self._found = None
         self._lock = threading.Lock()
 
     def _image(self):
         for root in self.roots:
-            where = os.path.join(root, PREBUILT_DIR)
+            where = os.path.join(root, self._project, "prebuilt")
             if not image_is_complete(where):
                 continue
             path = os.path.join(where, "steamos_companion.bin")
@@ -540,7 +553,7 @@ class FirmwareOffer:
         offer = None
         version = image_version(path)
         if (version is not None and 0 < info.st_size <= SLOT_BYTES
-                and image_stamp(where) == firmware_fingerprint(root)):
+                and image_stamp(where) == self._fingerprint(root)):
             digest = hashlib.sha256()
             with open(path, "rb") as handle:
                 for block in iter(lambda: handle.read(1 << 16), b""):
@@ -553,17 +566,28 @@ class FirmwareOffer:
         return offer
 
     def signed(self, token):
-        """The offer as the status carries it: no path, and signed."""
+        """The offer as the status carries it: no path, and signed.
+
+        The board is in the offer and under the signature, except for the
+        Waveshare board. See offer_signature.
+        """
         offer = self.current()
         if not offer or not token:
             return None
-        return {"build": offer["build"], "version": offer["version"],
-                "size": offer["size"], "sha256": offer["sha256"],
-                "sign": offer_signature(token, offer["build"], offer["size"],
-                                        offer["sha256"])}
+        board = "" if self.board == BOARD_WAVESHARE else self.board
+        signed = {"build": offer["build"], "version": offer["version"],
+                  "size": offer["size"], "sha256": offer["sha256"],
+                  "sign": offer_signature(token, offer["build"], offer["size"],
+                                          offer["sha256"], board)}
+        if board:
+            signed["board"] = board
+        return signed
 
 
-_firmware = FirmwareOffer()
+# One offer for each board, and none for a board that this service does
+# not know.
+_firmware = {board: FirmwareOffer(board=board) for board in BOARDS}
+NO_OFFER = FirmwareOffer(roots=())
 
 
 def addresses():
@@ -1087,7 +1111,7 @@ def status(address=None, token=None, offer=None):
     address is the one of this machine that the panel connected to, for the
     page of the PC. token signs the offer of a firmware: see FirmwareOffer.
     """
-    offer = _firmware if offer is None else offer
+    offer = _firmware[BOARD_WAVESHARE] if offer is None else offer
     return {
         "host": os.uname().nodename,
         # The Steam Controller of 2026 first, because the panel shows the
@@ -1533,7 +1557,11 @@ def make_handler(token, nonces=None, offer=None, pair=None):
     """The request handler for one token, or for a Secret that holds it."""
     secret = token if isinstance(token, Secret) else Secret(token)
     nonces = Nonces() if nonces is None else nonces
-    offer = _firmware if offer is None else offer
+    # offer is one offer for each board, or one offer for the Waveshare
+    # board alone.
+    offers = _firmware if offer is None else offer
+    if not isinstance(offers, dict):
+        offers = {BOARD_WAVESHARE: offers}
     pair = pairing.Pairing() if pair is None else pair
 
     class Handler(BaseHTTPRequestHandler):
@@ -1560,6 +1588,11 @@ def make_handler(token, nonces=None, offer=None, pair=None):
             self.send_header(NONCE_HEADER, nonces.issue())
             self.end_headers()
             self.wfile.write(body)
+
+        def offer(self):
+            """The offer for the board of the panel that asks."""
+            board = self.headers.get(BOARD_HEADER) or BOARD_WAVESHARE
+            return offers.get(board, NO_OFFER)
 
         def authorized(self, body=b""):
             nonce = self.headers.get(NONCE_HEADER, "")
@@ -1595,7 +1628,7 @@ def make_handler(token, nonces=None, offer=None, pair=None):
             if self.path == "/v1/status":
                 return self.reply(200,
                                   status(self.connection.getsockname()[0],
-                                         secret.value, offer))
+                                         secret.value, self.offer()))
             if self.path == FIRMWARE_PATH:
                 return self.send_firmware()
             self.reply(404, {"error": "not found"})
@@ -1608,7 +1641,7 @@ def make_handler(token, nonces=None, offer=None, pair=None):
             The socket waits five seconds on each block at most, which the
             panel meets: it erases its slot before it asks.
             """
-            found = offer.current()
+            found = self.offer().current()
             if not found:
                 return self.reply(404, {"error": "no firmware"})
             try:

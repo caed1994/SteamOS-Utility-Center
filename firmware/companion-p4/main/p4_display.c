@@ -28,6 +28,12 @@
 #include "esp_timer.h"
 #include "panel_boot.h"
 #include "panel_frames.h"
+#include "panel_screen.h"
+
+// The screen of ui.c is the screen of this panel. A build without
+// PANEL_BOARD_P4 draws for the square Waveshare screen.
+_Static_assert(P4_LCD_H_RES == PANEL_SCREEN_W && P4_LCD_V_RES == PANEL_SCREEN_H,
+               "ui.c must draw for the 1024 x 600 screen: define PANEL_BOARD_P4");
 #include "panel_taps.h"
 
 static lv_display_t *panel_screen;

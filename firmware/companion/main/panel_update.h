@@ -31,21 +31,34 @@
 #define PANEL_UPDATE_PATH "/v1/firmware"
 #define PANEL_UPDATE_BLOCK 4096
 
+// The board of this image. The Waveshare build names none, so its offers
+// keep the form that older firmware of that board takes. Another board
+// names itself in this header of each request, and takes only an offer
+// that names it under the signature. BOARD_HEADER and BOARDS in
+// companion.py are the same.
+#define PANEL_UPDATE_BOARD_HEADER "X-Panel-Board"
+#ifdef PANEL_BOARD_P4
+#define PANEL_UPDATE_BOARD "elecrow-p4"
+#else
+#define PANEL_UPDATE_BOARD ""
+#endif
+
 typedef struct {
     int build;
     uint32_t size;
     char version[32];
     char sha256[PANEL_AUTH_HEX];
     char sign[PANEL_AUTH_HEX];
+    char board[16];
 } panel_offer_t;
 
 // The number of a build, out of its version: 61 for "61-1eec536", and 0
 // for one with no number in front, which is a build made by hand.
 int panel_update_build(const char *version);
 
-// Whether the panel offers that update: signed with this token, a number
-// above the running one, a size that fits a slot, and a hash that is a
-// hash.
+// Whether the panel offers that update: for the board of this image,
+// signed with this token, a number above the running one, a size that fits
+// a slot, and a hash that is a hash.
 bool panel_update_wanted(const char *token, int running,
                          const panel_offer_t *offer);
 

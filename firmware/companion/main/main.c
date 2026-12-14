@@ -771,6 +771,8 @@ static int attempt(const char *path, const char *body, int wait_ms, response_t *
         esp_http_client_set_header(client,PANEL_NONCE_HEADER,panel_nonce);
         esp_http_client_set_header(client,PANEL_AUTH_HEADER,auth);
     }
+    if (PANEL_UPDATE_BOARD[0])
+        esp_http_client_set_header(client,PANEL_UPDATE_BOARD_HEADER,PANEL_UPDATE_BOARD);
     if (body) {
         esp_http_client_set_method(client,HTTP_METHOD_POST);
         esp_http_client_set_header(client,"Content-Type","application/json");
@@ -876,6 +878,7 @@ static void offer_read(const cJSON *firmware)
         pc_text(offer.version,sizeof offer.version,firmware,"version");
         pc_text(offer.sha256,sizeof offer.sha256,firmware,"sha256");
         pc_text(offer.sign,sizeof offer.sign,firmware,"sign");
+        pc_text(offer.board,sizeof offer.board,firmware,"board");
     }
     bool wanted=panel_update_wanted(config.token,panel_update_build(panel_ota_version()),&offer);
     if(!wanted)memset(&offer,0,sizeof offer);
@@ -1228,6 +1231,8 @@ static bool download(const panel_offer_t *offer,panel_text_id_t *why)
             esp_http_client_set_header(client,PANEL_NONCE_HEADER,panel_nonce);
             esp_http_client_set_header(client,PANEL_AUTH_HEADER,auth);
         }
+        if(PANEL_UPDATE_BOARD[0])
+            esp_http_client_set_header(client,PANEL_UPDATE_BOARD_HEADER,PANEL_UPDATE_BOARD);
         if(esp_http_client_open(client,0)!=ESP_OK){
             esp_http_client_cleanup(client);
             return false;

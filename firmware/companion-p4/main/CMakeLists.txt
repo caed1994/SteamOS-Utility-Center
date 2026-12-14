@@ -18,7 +18,7 @@ list(TRANSFORM logic PREPEND "${shared}/")
 
 idf_component_register(SRCS ${logic} "p4_board.c" "p4_display.c" "p4_power.c"
                             "p4_battery.c" "p4_motion.c" "p4_rtc.c"
-                            "p4_clock.c" "p4_sound.c" "p4_update.c"
+                            "p4_clock.c" "p4_sound.c"
     INCLUDE_DIRS "include" "${shared}"
     REQUIRES mbedtls app_update esp_driver_ledc esp_driver_i2c esp_driver_gpio
              esp_wifi esp_event esp_netif esp_http_client esp_http_server
@@ -32,5 +32,6 @@ idf_component_register(SRCS ${logic} "p4_board.c" "p4_display.c" "p4_power.c"
 # panel_lvgl_mem.c gives the memory of LVGL. See ../companion/main.
 set_property(TARGET ${COMPONENT_LIB} APPEND PROPERTY INTERFACE_LINK_LIBRARIES "-u lv_mem_init")
 
-# The update decision of main.c goes to p4_update.c. See there.
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=panel_update_wanted")
+# The shared logic draws for the screen of this board and asks the PC for
+# the image of this board. See panel_screen.h and panel_update.h.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_BOARD_P4)

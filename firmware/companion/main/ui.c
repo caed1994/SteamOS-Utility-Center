@@ -15,6 +15,7 @@
 #include "panel_timer.h"
 #include "panel_fonts.h"
 #include "panel_update.h"
+#include "panel_screen.h"
 
 /* The colours of the theme and the accent somebody chose: see
  * panel_theme.h. panel_ui_create takes them before it builds anything, and
@@ -381,7 +382,7 @@ static void slide_ready(lv_obj_t *page)
 {
     if(!slides||!page)return;
     lv_obj_add_flag(page,LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_x(page,480);
+    lv_obj_set_x(page,PANEL_SCREEN_W);
 }
 /* At the end of the build. An animation counts its time from its start,
  * and a slide that starts before the build loses the time of the build
@@ -391,7 +392,7 @@ static void slide_in(lv_obj_t *page)
     if(!slides||!page)return;
     lv_obj_update_layout(page);
     lv_obj_remove_flag(page,LV_OBJ_FLAG_HIDDEN);
-    slide(page,480,0,SLIDE_IN_MS,lv_anim_path_ease_out,false);
+    slide(page,PANEL_SCREEN_W,0,SLIDE_IN_MS,lv_anim_path_ease_out,false);
 }
 /* A page on its way out takes no press and answers none: everything on it
  * is forgotten already, and a handler on it would act on nothing.
@@ -416,7 +417,7 @@ static void slide_out(lv_obj_t *page)
     if(!slides){lv_obj_delete(page);return;}
     inert(page);
     lv_anim_delete(page,NULL);
-    slide(page,lv_obj_get_style_x(page,LV_PART_MAIN),480,SLIDE_OUT_MS,lv_anim_path_ease_in_out,true);
+    slide(page,lv_obj_get_style_x(page,LV_PART_MAIN),PANEL_SCREEN_W,SLIDE_OUT_MS,lv_anim_path_ease_in_out,true);
 }
 static lv_obj_t *panel(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,bool border)
 {
@@ -425,6 +426,29 @@ static lv_obj_t *panel(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,b
     lv_obj_set_style_bg_color(o,lv_color_hex(color),0);lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);
     lv_obj_remove_flag(o,LV_OBJ_FLAG_SCROLLABLE);
     if(border){lv_obj_set_style_border_width(o,1,0);lv_obj_set_style_border_color(o,lv_color_hex(EDGE),0);lv_obj_set_style_radius(o,6,0);}
+    return o;
+}
+/* A page over the start screen: the settings, the order, the controllers,
+ * the PC and the panel. Each is made for a column of 480, which stands in
+ * the middle of a wider screen and goes from its top to its bottom. */
+static lv_obj_t *page_screen(void)
+{
+    lv_obj_t *o=panel(lv_screen_active(),0,0,PANEL_SCREEN_W,PANEL_SCREEN_H,BG,false);
+#ifdef PANEL_BOARD_P4
+    lv_obj_set_style_pad_hor(o,PANEL_COLUMN_X,0);
+#endif
+    return o;
+}
+/* A layer over everything: a question, a choice, the alarm, the setup.
+ * Each is made for the square of 480, which stands in the middle of a
+ * larger screen. */
+static lv_obj_t *square_layer(void)
+{
+    lv_obj_t *o=panel(lv_screen_active(),0,0,PANEL_SCREEN_W,PANEL_SCREEN_H,BG,false);
+#ifdef PANEL_BOARD_P4
+    lv_obj_set_style_pad_hor(o,PANEL_COLUMN_X,0);
+    lv_obj_set_style_pad_ver(o,PANEL_COLUMN_Y,0);
+#endif
     return o;
 }
 static void line(lv_obj_t *parent,int x,int y,int w,int h){lv_obj_t *o=panel(parent,x,y,w,h,EDGE,false);lv_obj_remove_flag(o,LV_OBJ_FLAG_CLICKABLE);}
@@ -471,7 +495,7 @@ void panel_ui_confirm(panel_action_t action)
 {
     if (overlay) return;
     pending=action;
-    overlay=panel(lv_screen_active(),0,0,480,480,BG,false);lv_obj_set_style_bg_opa(overlay,LV_OPA_90,0);
+    overlay=square_layer();lv_obj_set_style_bg_opa(overlay,LV_OPA_90,0);
     const char *caption=action==PANEL_SUSPEND?panel_text(TXT_CONFIRM_SUSPEND):action==PANEL_REBOOT?panel_text(TXT_CONFIRM_REBOOT):action==PANEL_POWEROFF?panel_text(TXT_CONFIRM_OFF):(action==PANEL_DESKTOP_MODE||action==PANEL_GAME_MODE)?panel_text(TXT_CONFIRM_MODE):action==PANEL_UPDATE?panel_text(TXT_CONFIRM_UPDATE):panel_text(TXT_CONFIRM_SETUP);
     lv_obj_t *box=panel(overlay,20,132,440,216,CARD,true);
     text_at(box,caption,20,26,400,&panel_font_20,TEXT);
@@ -730,12 +754,24 @@ static void arrange_forget(void)
     slide_out(arrange_screen);
     arrange_drop();
 }
+/* The band of the start screen. The square screen shows one page of 480
+ * at a time. The wide screen shows two side by side, each in a half of the
+ * screen with a margin of BAND_MARGIN, and stands the band lower: it is
+ * in the middle between the head and the sensors. */
+#ifdef PANEL_BOARD_P4
+#define PAGE_STEP (PANEL_SCREEN_W/2)
+#define BAND_MARGIN ((PAGE_STEP-480)/2)
+#define BAND_Y 130
+#else
+#define PAGE_STEP 480
+#define BAND_Y 70
+#endif
 /* The page the band shows now, read from where the band stands: a swipe
  * that did not carry far enough left it on the page it was on. The start
  * page while there is no band. */
 static int band_page(void)
 {
-    int32_t place=band?(lv_obj_get_scroll_x(band)+240)/480:0;
+    int32_t place=band?(lv_obj_get_scroll_x(band)+PAGE_STEP/2)/PAGE_STEP:0;
     return panel_pages_band_page(page_order,page_hidden,place);
 }
 /* Each page of the band at its place now: the pages that are shown next to
@@ -751,13 +787,13 @@ static void band_arrange(int showing)
         int place=panel_pages_band_place(page_order,page_hidden,i);
         if(place<0){lv_obj_add_flag(band_pages[i],LV_OBJ_FLAG_HIDDEN);continue;}
         lv_obj_remove_flag(band_pages[i],LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_x(band_pages[i],place*480);
+        lv_obj_set_x(band_pages[i],place*PAGE_STEP);
     }
     if(!band)return;
     /* lv_obj_scroll_to_x brings the layout up to date before it bounds
      * the scroll, so the new places count. */
     int place=panel_pages_band_place(page_order,page_hidden,showing);
-    lv_obj_scroll_to_x(band,(place<0?0:place)*480,LV_ANIM_OFF);
+    lv_obj_scroll_to_x(band,(place<0?0:place)*PAGE_STEP,LV_ANIM_OFF);
 }
 static void arrange_show(void)
 {
@@ -833,11 +869,11 @@ bool panel_ui_home(void)
 void panel_ui_arrange_open(void)
 {
     if(arrange_screen||!settings_screen)return;
-    arrange_screen=panel(lv_screen_active(),0,0,480,480,BG,false);
+    arrange_screen=page_screen();
     slide_ready(arrange_screen);
     button(arrange_screen,panel_text(TXT_BACK),12,8,112,44,arrange_close,0);
     text_at(arrange_screen,panel_text(TXT_PAGES_TITLE),136,20,320,&panel_font_20,TEXT);
-    line(arrange_screen,0,62,480,1);
+    line(arrange_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
     for(int place=0;place<PANEL_PAGES;place++){
         lv_obj_t *row=panel(arrange_screen,20,ARRANGE_TOP+place*ARRANGE_STEP,440,ARRANGE_HEIGHT,CARD,true);
         lv_obj_remove_flag(row,LV_OBJ_FLAG_CLICKABLE);
@@ -873,7 +909,7 @@ void panel_ui_settings_open(void)
 {
     if(settings_screen)return;
     last_state_valid=false;
-    settings_screen=panel(lv_screen_active(),0,0,480,480,BG,false);
+    settings_screen=page_screen();
     slide_ready(settings_screen);
     button(settings_screen,panel_text(TXT_BACK),12,8,112,44,settings_close,0);
     text_at(settings_screen,panel_text(TXT_SETTINGS_TITLE),136,20,200,&panel_font_20,TEXT);
@@ -881,7 +917,7 @@ void panel_ui_settings_open(void)
     // who cannot read the one on the screen still finds their own.
     button(settings_screen,panel_language_name(panel_text_language()==PANEL_ENGLISH?PANEL_GERMAN:PANEL_ENGLISH),
            344,8,124,44,language_clicked,0);
-    line(settings_screen,0,62,480,1);
+    line(settings_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
     /* There is more here than a screen holds, so it scrolls. The band on
      * the main screen scrolls as well, so this is not a new thing to
      * learn. A slider takes the drag that lands on it, which is what
@@ -1122,11 +1158,11 @@ static void pads_close(lv_event_t *e){(void)e;feedback();pads_forget();}
 void panel_ui_pads_open(void)
 {
     if(pads_screen||pc_screen||self_screen||settings_screen||setup_screen)return;
-    pads_screen=panel(lv_screen_active(),0,0,480,480,BG,false);
+    pads_screen=page_screen();
     slide_ready(pads_screen);
     button(pads_screen,panel_text(TXT_BACK),12,8,112,44,pads_close,0);
     text_at(pads_screen,panel_text(TXT_CONTROLLERS),136,20,200,&panel_font_20,TEXT);
-    line(pads_screen,0,62,480,1);
+    line(pads_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
     pads_none=text_at(pads_screen,"",20,220,440,&panel_font_18,MUTED);
     center_text(pads_none);
     for(int i=0;i<PANEL_PADS;i++){
@@ -1250,11 +1286,11 @@ static void pc_close(lv_event_t *e){(void)e;feedback();pc_forget();}
 void panel_ui_pc_open(void)
 {
     if(pc_screen||pads_screen||self_screen||settings_screen||setup_screen)return;
-    pc_screen=panel(lv_screen_active(),0,0,480,480,BG,false);
+    pc_screen=page_screen();
     slide_ready(pc_screen);
     button(pc_screen,panel_text(TXT_BACK),12,8,112,44,pc_close,0);
     text_at(pc_screen,panel_text(TXT_PC_DETAILS),136,20,320,&panel_font_20,TEXT);
-    line(pc_screen,0,62,480,1);
+    line(pc_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
     /* More than a screen holds, so it scrolls up and down, the way the
      * settings do. */
     lv_obj_add_flag(pc_screen,LV_OBJ_FLAG_SCROLLABLE);
@@ -1515,7 +1551,7 @@ static void sensor_menu(bool gpu)
     bool known=false;
     for(int i=0;i<count;i++)if(panel_sensor_key(list[i].id)==chosen)known=true;
     sensor_gpu=gpu;
-    sensor_layer=panel(lv_screen_active(),0,0,480,480,BG,false);
+    sensor_layer=square_layer();
     lv_obj_set_style_bg_opa(sensor_layer,LV_OPA_90,0);
     lv_obj_add_event_cb(sensor_layer,sensor_outside,LV_EVENT_CLICKED,NULL);
     int high=SENSOR_TITLE_ROOM+(count+1)*SENSOR_ROW_STEP+SENSOR_BOX_END;
@@ -1536,7 +1572,14 @@ static void cpu_tile_clicked(lv_event_t *e){(void)e;feedback();sensor_menu(false
  * 153 and at 306. What stands in the card counts from inside its border,
  * one further in, so those lines are at 152 and 305 there, and each third
  * is SENSOR_FIELD-1 wide. See the card in panel_ui_create. */
+#ifdef PANEL_BOARD_P4
+#define SENSOR_FIELD 330
+#else
 #define SENSOR_FIELD 153
+#endif
+/* The card of the three, in the middle of the screen. */
+#define FOOT_W (3*SENSOR_FIELD+1)
+#define FOOT_X ((PANEL_SCREEN_W-FOOT_W)/2)
 /* From the sign of a third to its words. */
 #define SENSOR_GAP 9
 /* How wide a text is in a font. */
@@ -1793,11 +1836,11 @@ void panel_ui_self_open(void)
 {
     if(self_screen||pc_screen||pads_screen||settings_screen||setup_screen||sensor_layer||look_layer
        ||profile_layer||alarm_clock_layer)return;
-    self_screen=panel(lv_screen_active(),0,0,480,480,BG,false);
+    self_screen=page_screen();
     slide_ready(self_screen);
     button(self_screen,panel_text(TXT_BACK),12,8,112,44,self_close,0);
     text_at(self_screen,panel_text(TXT_SELF_TITLE),136,20,320,&panel_font_20,TEXT);
-    line(self_screen,0,62,480,1);
+    line(self_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
     lv_obj_add_flag(self_screen,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(self_screen,LV_DIR_VER);
     lv_obj_set_scrollbar_mode(self_screen,LV_SCROLLBAR_MODE_AUTO);
@@ -1881,7 +1924,7 @@ static void update_layer_show(const panel_state_t *s)
         return;
     }
     if(!update_layer){
-        update_layer=panel(lv_screen_active(),0,0,480,480,BG,false);
+        update_layer=square_layer();
         lv_obj_t *box=panel(update_layer,20,140,440,200,CARD,true);
         lv_obj_remove_flag(box,LV_OBJ_FLAG_CLICKABLE);
         update_title=text_at(box,"",20,22,400,&panel_font_20,TEXT);
@@ -2234,7 +2277,7 @@ static void profile_open(void)
     if(profile_layer||sensor_layer||look_layer||alarm_clock_layer||overlay||settings_screen||pads_screen||pc_screen
        ||self_screen||update_layer||setup_screen)return;
     int high=SENSOR_TITLE_ROOM+PANEL_LED_PROFILES*SENSOR_ROW_STEP+SENSOR_BOX_END;
-    profile_layer=panel(lv_screen_active(),0,0,480,480,BG,false);
+    profile_layer=square_layer();
     lv_obj_set_style_bg_opa(profile_layer,LV_OPA_90,0);
     lv_obj_add_event_cb(profile_layer,profile_outside,LV_EVENT_CLICKED,NULL);
     lv_obj_t *box=panel(profile_layer,20,(480-high)/2,440,high,CARD,true);
@@ -2399,7 +2442,7 @@ static void look_open(void)
     look_with_colours=panel_led_coloured(PANEL_LED_DESKTOP,index);
     int colours=look_with_colours?LOOK_COLOURS_ROOM:0;
     int high=LOOK_TOP+colours+LOOK_LEVEL_ROOM;
-    look_layer=panel(lv_screen_active(),0,0,480,480,BG,false);
+    look_layer=square_layer();
     lv_obj_set_style_bg_opa(look_layer,LV_OPA_90,0);
     lv_obj_add_event_cb(look_layer,look_outside,LV_EVENT_CLICKED,NULL);
     /* The box takes a tap of its own, so a tap beside the slider does not
@@ -2627,7 +2670,7 @@ static void alarm_clicked(lv_event_t *e){(void)e;panel_ui_timer_stop();}
 static void alarm_show(void)
 {
     if(alarm_layer)return;
-    alarm_layer=panel(lv_screen_active(),0,0,480,480,BG,false);
+    alarm_layer=square_layer();
     lv_obj_set_style_bg_opa(alarm_layer,LV_OPA_90,0);
     lv_obj_add_event_cb(alarm_layer,alarm_clicked,LV_EVENT_CLICKED,NULL);
     /* The card takes no press of its own, so a press on it reaches the
@@ -2743,7 +2786,7 @@ static void alarm_clock_off_touched(lv_event_t *e)
 static void alarm_clock_ring_show(void)
 {
     if(alarm_clock_ring_layer)return;
-    alarm_clock_ring_layer=panel(lv_screen_active(),0,0,480,480,BG,false);
+    alarm_clock_ring_layer=square_layer();
     lv_obj_set_style_bg_opa(alarm_clock_ring_layer,LV_OPA_90,0);
     lv_obj_add_event_cb(alarm_clock_ring_layer,alarm_clock_snooze_touched,LV_EVENT_CLICKED,NULL);
     /* The card takes no press of its own, so a press on it reaches the
@@ -2901,7 +2944,7 @@ static void alarm_clock_open(lv_event_t *e)
        ||settings_screen||pads_screen||pc_screen||self_screen||update_layer||setup_screen)return;
     feedback();
     alarm_clock_draft=alarm_clock.set;
-    alarm_clock_layer=panel(lv_screen_active(),0,0,480,480,BG,false);
+    alarm_clock_layer=square_layer();
     lv_obj_set_style_bg_opa(alarm_clock_layer,LV_OPA_90,0);
     lv_obj_add_event_cb(alarm_clock_layer,alarm_clock_outside,LV_EVENT_CLICKED,NULL);
     /* The box takes a tap of its own, so a tap beside a wheel does not
@@ -3070,7 +3113,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * with no caption: the icon says what the number is. The value stands
      * at the height of the middle of its icon. A tap anywhere on the two
      * opens the page of the controllers, which has room for four. */
-    pad_area=head_area(s,235,245,pads_clicked);
+    pad_area=head_area(s,PANEL_SCREEN_W-245,245,pads_clicked);
     {
         int32_t high=lv_font_get_line_height(&panel_font_16);
         for(int i=0;i<PAD_HEAD;i++){
@@ -3083,7 +3126,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
         lv_obj_add_flag(pad_icons[1],LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(pad_values[1],LV_OBJ_FLAG_HIDDEN);
     }
-    line(s,0,57,480,1);
+    line(s,0,57,PANEL_SCREEN_W,1);
     /* The middle band, which scrolls sideways. Seven pages of one screen
      * each, and the head above it and the sensors below it stay where they
      * are: those are the numbers somebody looks at without touching
@@ -3098,12 +3141,21 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * a clickable object, and a band that takes a press swallows the one
      * meant for a button on it. */
     band=lv_obj_create(s);lv_obj_remove_style_all(band);
-    lv_obj_set_pos(band,0,70);lv_obj_set_size(band,480,302);
+    lv_obj_set_pos(band,0,BAND_Y);lv_obj_set_size(band,PANEL_SCREEN_W,302);
     lv_obj_set_scroll_dir(band,LV_DIR_HOR);
+#ifdef PANEL_BOARD_P4
+    /* Two pages side by side. A page snaps to the left edge, inside a
+     * margin of BAND_MARGIN, and the next page stands to its right. */
+    lv_obj_set_scroll_snap_x(band,LV_SCROLL_SNAP_START);
+#else
     lv_obj_set_scroll_snap_x(band,LV_SCROLL_SNAP_CENTER);
+#endif
     lv_obj_add_flag(band,LV_OBJ_FLAG_SCROLL_ONE);
     lv_obj_remove_flag(band,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_pad_all(band,0,0);
+#ifdef PANEL_BOARD_P4
+    lv_obj_set_style_pad_hor(band,BAND_MARGIN,0);
+#endif
     lv_obj_set_scrollbar_mode(band,LV_SCROLLBAR_MODE_OFF);
     /* Each page at its place, in the order somebody chose. The pages are
      * built in the order of the firmware and stand where their place is,
@@ -3361,7 +3413,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * A tap on the processor opens the choice of its temperature sensor,
      * and a tap on the card or its power the choice of the card's. Each of
      * the two is a field of its own that lights up while it is pressed. */
-    lv_obj_t *foot=panel(s,10,386,460,48,CARD,true);
+    lv_obj_t *foot=panel(s,FOOT_X,PANEL_SCREEN_H-94,FOOT_W,48,CARD,true);
     lv_obj_remove_flag(foot,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *cpu_tile=sensor_field(foot,0,SENSOR_FIELD-1,cpu_tile_clicked);
     lv_obj_t *gpu_tile=sensor_field(foot,SENSOR_FIELD,2*SENSOR_FIELD-1,gpu_tile_clicked);
@@ -3376,14 +3428,14 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * The settings sit where a left thumb finds them. The caption goes to
      * the left edge of its button and not the middle, so it lines up with
      * the edge of the card above it. */
-    lv_obj_t *settings_button=button(s,panel_text(TXT_SETTINGS),0,436,150,44,settings_clicked,0);
+    lv_obj_t *settings_button=button(s,panel_text(TXT_SETTINGS),FOOT_X-10,PANEL_SCREEN_H-44,150,44,settings_clicked,0);
     lv_obj_set_style_bg_opa(settings_button,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(settings_button,0,0);
     lv_obj_set_style_text_font(settings_button,&panel_font_14,0);
     lv_obj_align(lv_obj_get_child(settings_button,0),LV_ALIGN_LEFT_MID,12,0);
     /* Empty unless there is something to say. See the poll in main.c:
      * the state of the connection is the mark on the right now, and what
      * reaches this line is what a mark cannot say. */
-    message=text_at(s,"",150,451,180,&panel_font_12,MUTED);
+    message=text_at(s,"",(PANEL_SCREEN_W-180)/2,PANEL_SCREEN_H-29,180,&panel_font_12,MUTED);
     lv_obj_set_height(message,18);
     lv_obj_set_style_text_align(message,LV_TEXT_ALIGN_CENTER,0);
     lv_label_set_long_mode(message,LV_LABEL_LONG_DOT);
@@ -3397,7 +3449,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * no battery to stand against. */
     lv_obj_t *status=lv_obj_create(s);
     lv_obj_remove_style_all(status);
-    lv_obj_set_pos(status,330,436);lv_obj_set_size(status,136,44);
+    lv_obj_set_pos(status,FOOT_X+FOOT_W-140,PANEL_SCREEN_H-44);lv_obj_set_size(status,136,44);
     lv_obj_remove_flag(status,LV_OBJ_FLAG_SCROLLABLE);
     /* A tap on the network and the battery of the panel opens the page of
      * the panel itself. */
@@ -3508,7 +3560,7 @@ static void pair_show(const panel_state_t *s)
 {
     if(!pair_screen){
         if(overlay){lv_obj_delete(overlay);overlay=NULL;}
-        pair_screen=panel(lv_screen_active(),0,0,480,480,BG,false);
+        pair_screen=square_layer();
         text_at(pair_screen,panel_text(TXT_PAIR_TITLE),24,28,432,&panel_font_24,ACCENT_TEXT);
         pair_text=text_at(pair_screen,"",24,84,432,&panel_font_18,TEXT);
         lv_label_set_long_mode(pair_text,LV_LABEL_LONG_WRAP);
@@ -3568,7 +3620,7 @@ void panel_ui_update(const panel_state_t *s)
         settings_forget();pads_forget();pc_forget();sensor_close();look_close();profile_close();self_forget();
         if(!setup_screen){
             if(overlay){lv_obj_delete(overlay);overlay=NULL;}
-            setup_screen=panel(lv_screen_active(),0,0,480,480,BG,false);
+            setup_screen=square_layer();
             text_at(setup_screen,panel_text(TXT_SETUP_TITLE),24,28,432,&panel_font_24,ACCENT_TEXT);
             setup_text=text_at(setup_screen,"",24,96,432,&panel_font_18,TEXT);lv_label_set_long_mode(setup_text,LV_LABEL_LONG_WRAP);
             text_at(setup_screen,panel_text(TXT_SETUP_STOP),24,428,432,&panel_font_16,MUTED);

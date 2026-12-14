@@ -709,7 +709,7 @@ class PageSlideTest(unittest.TestCase):
     @staticmethod
     def build(code, page):
         """The part of the open function from the page to its end."""
-        start = code.index("%s=panel(lv_screen_active(),0,0,480,480,BG,false);" % page)
+        start = code.index("%s=page_screen();" % page)
         return code[start:code.index("\n}\n", start)]
 
     def test_each_page_is_built_before_it_slides_in(self):
@@ -717,7 +717,7 @@ class PageSlideTest(unittest.TestCase):
         for page in self.PAGES:
             build = self.build(code, page)
             self.assertTrue(build.startswith(
-                "%s=panel(lv_screen_active(),0,0,480,480,BG,false);\n"
+                "%s=page_screen();\n"
                 "    slide_ready(%s);" % (page, page)), page)
             self.assertTrue(build.rstrip().endswith("slide_in(%s);" % page), page)
             self.assertEqual(build.count("slide_in("), 1, page)

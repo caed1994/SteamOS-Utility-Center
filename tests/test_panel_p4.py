@@ -18,13 +18,17 @@ build depends on and that no compiler of this machine checks:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "server"))
@@ -230,20 +234,290 @@ class DisplayTest(unittest.TestCase):
 
 
 class UpdateTest(unittest.TestCase):
-    """The P4 panel takes no update until the PC offers an image for it."""
+    """The P4 panel asks the PC for the image of its board."""
 
-    def test_the_update_decision_goes_to_the_p4_file(self):
-        text = read(os.path.join(P4_MAIN, "CMakeLists.txt"))
-        self.assertIn("-Wl,--wrap=panel_update_wanted", text)
-        self.assertIn('"p4_update.c"', text)
-        code = no_comments(read(os.path.join(P4_MAIN, "p4_update.c")))
-        self.assertTrue(defines(code, "__wrap_panel_update_wanted"))
-        self.assertRegex(code, r"return\s+false\s*;")
+    def test_the_p4_build_draws_and_asks_for_its_board(self):
+        text = re.sub(r"#[^\n]*", " ",
+                      read(os.path.join(P4_MAIN, "CMakeLists.txt")))
+        self.assertRegex(text, r"target_compile_definitions\(\$\{COMPONENT_LIB\}"
+                               r"\s+PRIVATE\s+PANEL_BOARD_P4\s*\)")
+        self.assertNotIn("--wrap", text)
 
-    def test_the_wrapped_function_is_one_that_main_calls(self):
-        self.assertTrue(calls(logic_code()["main.c"], "panel_update_wanted"))
-        self.assertIn("panel_update_wanted",
-                      header_functions("panel_update.h"))
+    def test_the_two_sides_name_one_header(self):
+        text = read(os.path.join(SHARED, "panel_update.h"))
+        self.assertIn('#define PANEL_UPDATE_BOARD_HEADER "%s"'
+                      % companion.BOARD_HEADER, text)
+
+    def test_each_request_names_the_board(self):
+        """The status picks the offer, and the download the image. Both
+        must come from the same board."""
+        code = logic_code()["main.c"]
+        for head in (r"static int attempt\(", r"static bool download\("):
+            found = re.search(head + r".*?\n\}", code, re.S)
+            self.assertIsNotNone(found, head)
+            self.assertRegex(found.group(0),
+                             r"esp_http_client_set_header\(client,\s*"
+                             r"PANEL_UPDATE_BOARD_HEADER,\s*PANEL_UPDATE_BOARD\)")
+        self.assertRegex(code, r'pc_text\(offer\.board,\s*sizeof offer\.board,'
+                               r'\s*firmware,\s*"board"\)')
+
+
+def compiler():
+    return shutil.which("cc") or shutil.which("gcc")
+
+
+def buildable():
+    """Whether this machine has a C compiler and the mbedtls headers."""
+    return bool(compiler()) and any(
+        os.path.exists(os.path.join(place, "mbedtls", "md.h"))
+        for place in ("/usr/include", "/usr/local/include"))
+
+
+def image_bytes(version, size=4096):
+    """An ESP-IDF image with that version in its app description."""
+    head = bytearray(size)
+    head[0] = companion.IMAGE_MAGIC
+    at = companion.APP_DESC_OFFSET
+    head[at:at + 4] = companion.APP_DESC_MAGIC.to_bytes(4, "little")
+    raw = version.encode()
+    head[at + companion.VERSION_AT:at + companion.VERSION_AT + len(raw)] = raw
+    return bytes(head)
+
+
+TOKEN = "x" * 32
+
+
+class BoardTree:
+    """A toolbox with an image of each board, each with its stamp."""
+
+    VERSIONS = {companion.BOARD_WAVESHARE: "61-1eec536",
+                companion.BOARD_ELECROW_P4: "7-2bc0f11"}
+
+    def make_tree(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        for project, name in ((companion.FIRMWARE_DIR, "main.c"),
+                              (companion.P4_FIRMWARE_DIR, "p4_board.c")):
+            main = os.path.join(root, project, "main")
+            os.makedirs(main)
+            with open(os.path.join(main, name), "w") as handle:
+                handle.write("int %s;\n" % name[:-2])
+        self.data = {}
+        for board, (project, fingerprint) in companion.BOARDS.items():
+            where = os.path.join(root, project, "prebuilt")
+            for part in companion.IMAGE_PARTS:
+                path = os.path.join(where, part)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as handle:
+                    handle.write(b"\0")
+            self.data[board] = image_bytes(self.VERSIONS[board], 8192)
+            with open(os.path.join(where, "steamos_companion.bin"),
+                      "wb") as handle:
+                handle.write(self.data[board])
+            with open(os.path.join(where, companion.STAMP_NAME), "w") as handle:
+                handle.write(fingerprint(root) + "\n")
+        return root
+
+    def offers(self, root):
+        return {board: companion.FirmwareOffer((root,), board=board)
+                for board in companion.BOARDS}
+
+
+class BoardOfferTest(BoardTree, unittest.TestCase):
+    """The service offers each board the image of its own project."""
+
+    def setUp(self):
+        self.offer = self.offers(self.make_tree())
+
+    def test_each_board_gets_its_own_image(self):
+        for board, version in self.VERSIONS.items():
+            self.assertEqual(self.offer[board].current()["version"], version)
+
+    def test_the_waveshare_offer_keeps_its_old_form(self):
+        """A Waveshare panel with an older firmware takes it."""
+        signed = self.offer[companion.BOARD_WAVESHARE].signed(TOKEN)
+        self.assertNotIn("board", signed)
+        self.assertEqual(signed["sign"], companion.offer_signature(
+            TOKEN, 61, 8192, signed["sha256"]))
+
+    def test_the_p4_offer_names_its_board_under_the_signature(self):
+        signed = self.offer[companion.BOARD_ELECROW_P4].signed(TOKEN)
+        self.assertEqual(signed["board"], companion.BOARD_ELECROW_P4)
+        self.assertEqual(signed["sign"], companion.offer_signature(
+            TOKEN, 7, 8192, signed["sha256"], companion.BOARD_ELECROW_P4))
+        self.assertNotEqual(signed["sign"], companion.offer_signature(
+            TOKEN, 7, 8192, signed["sha256"]))
+
+    def test_the_waveshare_stamp_does_not_pass_for_the_p4(self):
+        root = self.make_tree()
+        where = os.path.join(root, companion.P4_PREBUILT_DIR)
+        with open(os.path.join(where, companion.STAMP_NAME), "w") as handle:
+            handle.write(companion.firmware_fingerprint(root) + "\n")
+        self.assertIsNone(companion.FirmwareOffer(
+            (root,), board=companion.BOARD_ELECROW_P4).current())
+
+
+class BoardServeTest(BoardTree, unittest.TestCase):
+    """The header of the panel picks the offer and the image."""
+
+    def setUp(self):
+        self.nonces = companion.Nonces()
+        httpd = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            companion.make_handler(TOKEN, self.nonces,
+                                   self.offers(self.make_tree())))
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        self.conn = HTTPConnection("127.0.0.1", httpd.server_port)
+        self.addCleanup(self.conn.close)
+
+    def get(self, path, board=None):
+        nonce = self.nonces.issue()
+        headers = {companion.NONCE_HEADER: nonce,
+                   companion.AUTH_HEADER: companion.signature(
+                       TOKEN, "GET", path, nonce, b"")}
+        if board:
+            headers[companion.BOARD_HEADER] = board
+        self.conn.request("GET", path, headers=headers)
+        answer = self.conn.getresponse()
+        return answer, answer.read()
+
+    def test_a_panel_with_no_header_is_a_waveshare_board(self):
+        answer, body = self.get("/v1/status")
+        self.assertEqual(json.loads(body)["firmware"]["build"], 61)
+        answer, body = self.get(companion.FIRMWARE_PATH)
+        self.assertEqual(body, self.data[companion.BOARD_WAVESHARE])
+
+    def test_the_p4_gets_its_offer_and_its_image(self):
+        answer, body = self.get("/v1/status", companion.BOARD_ELECROW_P4)
+        offer = json.loads(body)["firmware"]
+        self.assertEqual((offer["build"], offer["board"]),
+                         (7, companion.BOARD_ELECROW_P4))
+        answer, body = self.get(companion.FIRMWARE_PATH,
+                                companion.BOARD_ELECROW_P4)
+        self.assertEqual(answer.status, 200)
+        self.assertEqual(body, self.data[companion.BOARD_ELECROW_P4])
+
+    def test_a_board_the_service_does_not_know_gets_nothing(self):
+        answer, body = self.get("/v1/status", "another-board")
+        self.assertEqual(answer.status, 200)
+        self.assertIsNone(json.loads(body)["firmware"])
+        answer, _ = self.get(companion.FIRMWARE_PATH, "another-board")
+        self.assertEqual(answer.status, 404)
+
+
+@unittest.skipUnless(buildable(), "no C compiler or no mbedtls headers here")
+class PanelBoardTest(BoardTree, unittest.TestCase):
+    """panel_update.c of each board, built here, against the service."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.where = tempfile.mkdtemp()
+        cls.built = {}
+        for board, flags in ((companion.BOARD_WAVESHARE, []),
+                             (companion.BOARD_ELECROW_P4, ["-DPANEL_BOARD_P4"])):
+            program = os.path.join(cls.where, board)
+            cls.built[board] = (program, subprocess.run(
+                [compiler(), "-Wall", "-Wextra", "-Werror"] + flags +
+                ["-I", SHARED, "-o", program,
+                 os.path.join(REPO, "tests", "c", "panel-update-harness.c"),
+                 os.path.join(SHARED, "panel_update.c"),
+                 os.path.join(SHARED, "panel_auth.c"), "-lmbedcrypto"],
+                capture_output=True, text=True))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.where, ignore_errors=True)
+
+    def ask(self, board, *words):
+        program, built = self.built[board]
+        self.assertEqual(built.returncode, 0, built.stderr)
+        done = subprocess.run([program] + [str(one) for one in words],
+                              capture_output=True, text=True, timeout=10)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def wanted(self, board, signed):
+        words = [signed["build"], signed["size"], signed["sha256"],
+                 signed["sign"]]
+        if "board" in signed:
+            words.append(signed["board"])
+        return self.ask(board, "wanted", TOKEN, 1, *words) == "1"
+
+    def setUp(self):
+        offers = self.offers(self.make_tree())
+        self.signed = {board: offer.signed(TOKEN)
+                       for board, offer in offers.items()}
+
+    def test_the_p4_names_a_board_the_service_knows(self):
+        self.assertEqual(self.ask(companion.BOARD_ELECROW_P4, "board"),
+                         companion.BOARD_ELECROW_P4)
+        self.assertEqual(self.ask(companion.BOARD_WAVESHARE, "board"), "")
+
+    def test_each_panel_takes_the_offer_for_its_board_only(self):
+        for panel in companion.BOARDS:
+            for board, signed in self.signed.items():
+                self.assertEqual(self.wanted(panel, signed), panel == board,
+                                 (panel, board))
+
+    def test_the_board_is_under_the_signature(self):
+        """A Waveshare offer with the name of the P4 added is no offer
+        for the P4."""
+        signed = dict(self.signed[companion.BOARD_WAVESHARE],
+                      board=companion.BOARD_ELECROW_P4)
+        self.assertFalse(self.wanted(companion.BOARD_ELECROW_P4, signed))
+
+    def test_the_two_sides_sign_alike_with_a_board(self):
+        sha = "ab" * 32
+        self.assertEqual(
+            self.ask(companion.BOARD_ELECROW_P4, "sign", TOKEN, 7, 8192, sha,
+                     companion.BOARD_ELECROW_P4),
+            companion.offer_signature(TOKEN, 7, 8192, sha,
+                                      companion.BOARD_ELECROW_P4))
+
+
+@unittest.skipUnless(compiler(), "no C compiler here")
+class ScreenTest(unittest.TestCase):
+    """The screen that ui.c draws for. See panel_screen.h."""
+
+    def size(self, *flags):
+        where = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, where, ignore_errors=True)
+        source = os.path.join(where, "size.c")
+        with open(source, "w") as handle:
+            handle.write('#include <stdio.h>\n#include "panel_screen.h"\n'
+                         "int main(void){printf(\"%d %d %d %d\\n\","
+                         "PANEL_SCREEN_W,PANEL_SCREEN_H,PANEL_COLUMN_X,"
+                         "PANEL_COLUMN_Y);return 0;}\n")
+        program = os.path.join(where, "size")
+        built = subprocess.run([compiler(), "-Wall", "-Werror"] + list(flags)
+                               + ["-I", SHARED, "-o", program, source],
+                               capture_output=True, text=True)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        return subprocess.run([program], capture_output=True, text=True,
+                              check=True).stdout.split()
+
+    def test_the_waveshare_build_draws_the_square(self):
+        self.assertEqual(self.size(), ["480", "480", "0", "0"])
+
+    def test_the_p4_build_draws_a_column_in_the_middle(self):
+        self.assertEqual(self.size("-DPANEL_BOARD_P4"),
+                         ["1024", "600", "272", "60"])
+
+    def test_the_p4_display_and_ui_have_one_size(self):
+        board = no_comments(read(os.path.join(P4_MAIN, "p4_board.h")))
+        self.assertRegex(board, r"#define\s+P4_LCD_H_RES\s+1024\b")
+        self.assertRegex(board, r"#define\s+P4_LCD_V_RES\s+600\b")
+        code = no_comments(read(os.path.join(P4_MAIN, "p4_display.c")))
+        self.assertRegex(code, r"_Static_assert\(\s*P4_LCD_H_RES\s*==\s*PANEL_SCREEN_W"
+                               r"\s*&&\s*P4_LCD_V_RES\s*==\s*PANEL_SCREEN_H")
+
+    def test_the_preview_draws_the_square_unless_asked(self):
+        text = read(os.path.join(REPO, "firmware", "companion", "preview",
+                                 "CMakeLists.txt"))
+        self.assertRegex(text, r"option\(PANEL_BOARD_P4\s+\"[^\"]*\"\s+OFF\)")
 
 
 class SeparationTest(unittest.TestCase):

@@ -44,7 +44,7 @@ needs that file.
 | `decky/` | the Game Mode plugin (TypeScript and `main.py`) |
 | `firmware/companion/` | the wall panel firmware (ESP-IDF, LVGL) |
 | `firmware/companion/preview/` | host builds of the screen with LVGL: checks and a preview |
-| `firmware/companion-p4/` | the wall panel firmware for the Elecrow CrowPanel Advanced 9" (ESP32-P4, board V1.2): the logic of `firmware/companion/main` with its own `p4_` board files, CI `companion-p4-firmware.yml`, image in `prebuilt/` (`tests/test_panel_p4.py`) |
+| `firmware/companion-p4/` | the wall panel firmware for the Elecrow CrowPanel Advanced 9" (ESP32-P4, board V1.2): the logic of `firmware/companion/main` with its own `p4_` board files, CI `companion-p4-firmware.yml`, image in `prebuilt/` (`tests/test_panel_p4.py`). `PANEL_BOARD_P4` gives 1024 x 600 (`panel_screen.h`): two pages side by side, each other screen a column of 480 in the middle. Without it each number of `ui.c` is that of the Waveshare build. A P4 preview: `cmake -DPANEL_BOARD_P4=ON` |
 | `firmware/led-client/` | the LED bar firmware, PlatformIO, ESP8266 or ESP32 |
 | `scripts/` | appliers, installer parts, flash and log tools |
 | `install.sh`, `uninstall.sh` | install by module (`modules.py`): `led`, `pegboard`, `power`, `cec`, `companion`, `system` |
@@ -113,7 +113,7 @@ PC for its status over Wi-Fi and has no cable to the PC in normal use.
 | Pages | settings, order, controllers, PC and panel slide in from the right in 250 ms and out again in 220 ms (`slide_in`, `slide_out`). A page is built hidden, and its slide starts after the build. A frame draws the band only beside the page (`slide_step`). The screen checks run with the slides off; `check_navigation` checks them and draws their frames |
 | Alarm clock | one alarm on the clock page (`panel_alarm.c`, NVS key `alarm`): weekdays or one time, snooze 5 min, rings 5 min. Both keys snooze, Off by touch only. The cover shows the next ring |
 | Settings | NVS namespace `panel`: Wi-Fi, server, token, page order, theme, accent, language and more |
-| Update | the PC offers `firmware/companion/prebuilt/` through `/v1/firmware`; two slots, boot on trial |
+| Update | the PC offers `firmware/companion/prebuilt/` through `/v1/firmware`; two slots, boot on trial. The P4 sends `X-Panel-Board: elecrow-p4` and gets `firmware/companion-p4/prebuilt/`; its offer names the board under the signature. No header is the Waveshare board, with the old offer |
 
 Code layout of the firmware:
 

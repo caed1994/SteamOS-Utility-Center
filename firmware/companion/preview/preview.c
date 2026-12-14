@@ -7,7 +7,8 @@
 #include "panel_ui_sleep.h"
 #include "panel_frames.h"
 #include "panel_taps.h"
-static uint8_t pixels[480*480*4];
+#include "panel_screen.h"
+static uint8_t pixels[PANEL_SCREEN_W*PANEL_SCREEN_H*4];
 static void flush(lv_display_t *display,const lv_area_t *area,uint8_t *data){(void)area;(void)data;lv_display_flush_ready(display);}
 /* The band is the one object that scrolls sideways and holds the pages. */
 static lv_obj_t *band_in(lv_obj_t *root)
@@ -81,7 +82,7 @@ int main(int argc,char **argv)
 {
     lv_init();
     lv_tick_set_cb(preview_tick);
-    lv_display_t *d=lv_display_create(480,480);
+    lv_display_t *d=lv_display_create(PANEL_SCREEN_W,PANEL_SCREEN_H);
     lv_display_set_color_format(d,LV_COLOR_FORMAT_XRGB8888);
     lv_display_set_buffers(d,pixels,NULL,sizeof(pixels),LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(d,flush);
@@ -434,7 +435,7 @@ int main(int argc,char **argv)
     }
     lv_refr_now(d);
     FILE *f=fopen(argc>1?argv[1]:"preview.ppm","wb");if(!f)return 1;
-    fprintf(f,"P6\n480 480\n255\n");
-    for(int i=0;i<480*480;i++){uint8_t rgb[]={pixels[i*4+2],pixels[i*4+1],pixels[i*4]};fwrite(rgb,1,3,f);}
+    fprintf(f,"P6\n%d %d\n255\n",PANEL_SCREEN_W,PANEL_SCREEN_H);
+    for(int i=0;i<PANEL_SCREEN_W*PANEL_SCREEN_H;i++){uint8_t rgb[]={pixels[i*4+2],pixels[i*4+1],pixels[i*4]};fwrite(rgb,1,3,f);}
     fclose(f);return 0;
 }

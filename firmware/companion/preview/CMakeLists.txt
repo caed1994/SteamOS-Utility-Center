@@ -46,6 +46,13 @@ set_source_files_properties(${PANEL_UI_SOURCES} PROPERTIES COMPILE_OPTIONS
 add_executable(panel_preview preview.c ${PANEL_UI_SOURCES})
 target_include_directories(panel_preview PRIVATE ../main)
 target_link_libraries(panel_preview PRIVATE lvgl m)
+# -DPANEL_BOARD_P4=ON draws the screen of the Elecrow board, 1024 x 600, in
+# a build directory of its own. Only panel_preview is for that screen: the
+# checks hold the places of the square screen. See main/panel_screen.h.
+option(PANEL_BOARD_P4 "Draw the screen of the Elecrow board" OFF)
+if(PANEL_BOARD_P4)
+    target_compile_definitions(panel_preview PRIVATE PANEL_BOARD_P4)
+endif()
 add_executable(check_navigation check_navigation.c ${PANEL_UI_SOURCES})
 target_include_directories(check_navigation PRIVATE ../main)
 target_link_libraries(check_navigation PRIVATE lvgl m)

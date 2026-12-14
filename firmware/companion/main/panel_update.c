@@ -32,11 +32,12 @@ bool panel_update_wanted(const char *token, int running,
                          const panel_offer_t *offer)
 {
     if (!token || !token[0] || !offer) return false;
+    if (strcmp(offer->board, PANEL_UPDATE_BOARD) != 0) return false;
     if (offer->build <= running) return false;
     if (offer->size == 0 || offer->size > PANEL_UPDATE_SLOT_BYTES) return false;
     if (!is_hash(offer->sha256)) return false;
     char wanted[PANEL_AUTH_HEX];
-    if (!panel_auth_offer(token, offer->build, (unsigned long)offer->size,
+    if (!panel_auth_offer(token, offer->board, offer->build, (unsigned long)offer->size,
                           offer->sha256, wanted)) return false;
     return panel_auth_equal(wanted, offer->sign);
 }
