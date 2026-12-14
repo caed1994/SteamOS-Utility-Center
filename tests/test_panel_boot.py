@@ -510,5 +510,134 @@ class FlashGuardTest(unittest.TestCase):
                         text.index("-m esptool"))
 
 
+class EsptoolEnvironmentTest(unittest.TestCase):
+    """The virtual environment of esptool after a new Python.
+
+    A virtual environment keeps its packages under the version of the
+    Python that made it. A SteamOS update brought a new Python, and the
+    environment then had no esptool and no pip. The script tried pip in it,
+    and stopped with "could not install esptool".
+
+    Nothing here reaches the network. Both Pythons are shell scripts. The
+    one in the environment knows pip and esptool through two files in it.
+    """
+
+    SCRIPT = os.path.join(REPO, "scripts", "flash-companion.sh")
+
+    # The Python of the environment. It records each call.
+    VENV_PYTHON = """#!/usr/bin/env bash
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+echo "venv $*" >> "$RECORD"
+case "$*" in
+    *importlib.metadata*) [[ -e "$HERE/esptool" ]] ;;
+    "-m pip --version") [[ -e "$HERE/pip" ]] ;;
+    "-m pip install"*)
+        [[ -e "$HERE/pip" ]] || { echo "No module named pip" >&2; exit 1; }
+        touch "$HERE/esptool" ;;
+    "-m esptool"*) [[ -e "$HERE/esptool" ]] ;;
+    *) exit 1 ;;
+esac
+"""
+
+    # The Python of the system. It makes an environment with pip in it.
+    SYSTEM_PYTHON = """#!/usr/bin/env bash
+echo "python3 $*" >> "$RECORD"
+[[ "$1 $2" == "-m venv" ]] || exit 1
+dir="${@: -1}"
+[[ "$3" == "--clear" ]] && rm -rf "$dir"
+mkdir -p "$dir/bin"
+cp "$FAKE_VENV_PYTHON" "$dir/bin/python"
+touch "$dir/pip"
+"""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.bin = os.path.join(self.root, "bin")
+        self.build = os.path.join(self.root, "build")
+        self.venv = os.path.join(self.root, ".local", "share",
+                                 "steamos-utility-center", "esptool")
+        self.record = os.path.join(self.root, "record")
+        os.makedirs(self.bin)
+        for part in ("bootloader/bootloader.bin",
+                     "partition_table/partition-table.bin",
+                     "ota_data_initial.bin", "steamos_companion.bin"):
+            path = os.path.join(self.build, part)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").close()
+        self.port = os.path.join(self.root, "ttyFake")
+        open(self.port, "w").close()
+        open(self.record, "w").close()
+        self._write(os.path.join(self.bin, "udevadm"),
+                    "#!/bin/sh\necho ID_VENDOR_ID=303a\n"
+                    "echo ID_MODEL_ID=1001\n")
+        self._write(os.path.join(self.bin, "python3"), self.SYSTEM_PYTHON)
+        self.venv_python = os.path.join(self.root, "venv-python")
+        self._write(self.venv_python, self.VENV_PYTHON)
+
+    def _write(self, path, text):
+        with open(path, "w") as handle:
+            handle.write(text)
+        os.chmod(path, 0o755)
+
+    def _environment(self, pip, esptool):
+        """An environment as an earlier run left it."""
+        os.makedirs(os.path.join(self.venv, "bin"))
+        shutil.copy(self.venv_python, os.path.join(self.venv, "bin", "python"))
+        if pip:
+            open(os.path.join(self.venv, "pip"), "w").close()
+        if esptool:
+            open(os.path.join(self.venv, "esptool"), "w").close()
+
+    def _run(self):
+        # The script refuses root, so root runs it as nobody.
+        prefix = []
+        if os.geteuid() == 0:
+            for top, folders, files in os.walk(self.root):
+                for name in [top] + [os.path.join(top, one)
+                                     for one in folders + files]:
+                    os.chown(name, 65534, 65534)
+            prefix = ["setpriv", "--reuid=65534", "--regid=65534",
+                      "--clear-groups"]
+        place = dict(os.environ, HOME=self.root, RECORD=self.record,
+                     FAKE_VENV_PYTHON=self.venv_python,
+                     PATH="%s:%s" % (self.bin, os.environ["PATH"]))
+        done = subprocess.run(
+            prefix + ["bash", self.SCRIPT, self.port, self.build],
+            capture_output=True, text=True, env=place, timeout=60)
+        with open(self.record) as handle:
+            return done, handle.read()
+
+    def test_an_environment_of_an_old_python_is_made_again(self):
+        self._environment(pip=False, esptool=False)
+        done, calls = self._run()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("python3 -m venv --clear %s" % self.venv, calls)
+        self.assertIn("venv -m pip install", calls)
+        self.assertIn("venv -m esptool", calls)
+
+    def test_a_good_environment_is_kept(self):
+        self._environment(pip=True, esptool=True)
+        done, calls = self._run()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("python3 -m venv", calls)
+        self.assertNotIn("pip", calls)
+        self.assertIn("venv -m esptool", calls)
+
+    def test_an_environment_with_pip_only_gets_esptool(self):
+        """An other version of esptool is this case too."""
+        self._environment(pip=True, esptool=False)
+        done, calls = self._run()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("python3 -m venv", calls)
+        self.assertIn("venv -m pip install", calls)
+
+    def test_no_environment_gets_one(self):
+        done, calls = self._run()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("python3 -m venv", calls)
+        self.assertIn("venv -m esptool", calls)
+
+
 if __name__ == "__main__":
     unittest.main()

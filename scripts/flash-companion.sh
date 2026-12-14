@@ -123,13 +123,17 @@ Update the panel, which brings the image, or build one yourself:
   cd firmware/companion && idf.py set-target esp32s3 && idf.py build"
 done
 
+# A virtual environment keeps its packages in a directory for the Python
+# version that made it. A system update can bring a new Python, which does
+# not read that directory. Then the environment has no esptool and no pip,
+# and only a new environment can install esptool again.
 VENV="$HOME/.local/share/steamos-utility-center/esptool"
-if [[ ! -x "$VENV/bin/python" ]]; then
-    say "Making a Python environment for esptool in $VENV"
-    python3 -m venv "$VENV" || die "could not create $VENV"
-fi
 if ! "$VENV/bin/python" -c "import importlib.metadata as m
 assert m.version('esptool') == '$ESPTOOL_VERSION'" 2>/dev/null; then
+    if ! "$VENV/bin/python" -m pip --version >/dev/null 2>&1; then
+        say "Making a Python environment for esptool in $VENV"
+        python3 -m venv --clear "$VENV" || die "could not create $VENV"
+    fi
     say "Installing esptool $ESPTOOL_VERSION"
     "$VENV/bin/python" -m pip install --quiet "esptool==$ESPTOOL_VERSION" \
         || die "could not install esptool. Is this machine on the network?"
