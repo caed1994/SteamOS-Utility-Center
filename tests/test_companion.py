@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import stat
 import sys
 import tempfile
@@ -571,6 +572,33 @@ class TelemetryTest(unittest.TestCase):
                                           "temp2_input": 55000,
                                           "temp2_label": "Tctl"})])
         self.assertEqual(companion.telemetry(root)["cpu_c"], 55)
+
+
+class PortTakenTest(unittest.TestCase):
+    """The port of the service, held by another program.
+
+    On the PC of the owner, an older panel service of another project held
+    TCP 8765. This service then stopped with a traceback that named no
+    program, and no panel found the PC.
+    """
+
+    def test_a_taken_port_names_the_command_that_finds_the_program(self):
+        holder = socket.socket()
+        self.addCleanup(holder.close)
+        holder.bind(("127.0.0.1", 0))
+        holder.listen(1)
+        port = holder.getsockname()[1]
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, home)
+        with mock.patch.object(companion.pairing.Responder, "start") as start, \
+                mock.patch.object(sys, "stderr"):
+            with self.assertRaises(SystemExit) as caught:
+                companion.serve(host="127.0.0.1", port=port, home=home)
+        said = str(caught.exception)
+        self.assertIn("port %d is in use by another program" % port, said)
+        self.assertIn("ss -ltnp | grep %d" % port, said)
+        # No answer to a search for a service that is not there.
+        start.assert_not_called()
 
 
 class ServiceTest(unittest.TestCase):

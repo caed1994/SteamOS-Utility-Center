@@ -38,6 +38,7 @@ them learns about a new chip.
 from __future__ import annotations
 
 import collections
+import errno
 import hashlib
 import hmac
 import json
@@ -1688,5 +1689,16 @@ def serve(host="0.0.0.0", port=PORT, home=None):
     """
     path = token_path(home)
     secret = Secret(read_token(path), path)
+    try:
+        server = ThreadingHTTPServer((host, port), make_handler(secret))
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        # A traceback in the journal names no program. This names the
+        # command that does.
+        raise SystemExit(
+            "port %d is in use by another program, so no panel can reach "
+            "this service. \"ss -ltnp | grep %d\" names that program."
+            % (port, port)) from None
     pairing.Responder(port).start()
-    ThreadingHTTPServer((host, port), make_handler(secret)).serve_forever()
+    server.serve_forever()
