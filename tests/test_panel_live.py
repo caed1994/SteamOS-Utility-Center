@@ -6052,6 +6052,32 @@ class CompanionPageTest(unittest.TestCase):
             self._with_image(state)
             self.assertTrue(panel._companion_build_state().strip(), state)
 
+    def test_the_line_about_the_image_follows_the_board_on_the_port(self):
+        """The Elecrow board has an image of its own, so the choice of the
+        port changes what the line about the image says."""
+        was_ports = ledpanel.serial_ports
+        ledpanel.serial_ports = lambda: [
+            {"device": "/dev/ttyACM0", "said": "Espressif USB CDC"},
+            {"device": "/dev/ttyUSB0", "said": "QinHeng CH340"}]
+        self.addCleanup(setattr, ledpanel, "serial_ports", was_ports)
+        boards = ledpanel.companion_module
+        was_board = ledpanel.companion_board
+        ledpanel.companion_board = lambda port: (
+            boards.BOARD_ELECROW_P4 if port == "/dev/ttyUSB0"
+            else boards.BOARD_WAVESHARE)
+        self.addCleanup(setattr, ledpanel, "companion_board", was_board)
+        self._with_image(ledpanel.IMAGE_NONE, where="")
+        panel = self._panel()
+        panel._load_companion_ports()
+        panel.companion_port.set(
+            panel._label_for("companion-port", "/dev/ttyUSB0"))
+        self.assertIn("firmware/companion-p4.",
+                      str(panel.companion_build.cget("text")))
+        panel.companion_port.set(
+            panel._label_for("companion-port", "/dev/ttyACM0"))
+        self.assertIn("firmware/companion.",
+                      str(panel.companion_build.cget("text")))
+
     def test_the_log_button_reads_the_port_in_the_field(self):
         """Reported: "idf.py: Kommando nicht gefunden". Asking somebody to
         install ESP-IDF to read one line undoes the reason the image is in

@@ -278,6 +278,15 @@ class CompanionPage:
         """The port itself, from the label on the field."""
         return self._value_for("companion-port", self.companion_port.get())
 
+    def _port_changed(self):
+        """A new choice in the field of the port.
+
+        A new theme builds the page again, and the field is then set before
+        its menu and the lines under it exist.
+        """
+        if "companion-port" in self._menus:
+            self._say_companion_port()
+
     def _say_companion_port(self):
         """Names what the flash would write to, under the row."""
         if not hasattr(self, "companion_port_said"):
@@ -286,12 +295,11 @@ class CompanionPage:
         known = any(chosen == value
                     for _label, value in self._menus.get("companion-port", ()))
         if known and ledpanel.serial_ports():
-            self.companion_port_said.configure(
-                text="The panel is written at %s." % chosen)
+            said = "The panel is written at %s." % chosen
         else:
-            self.companion_port_said.configure(
-                text="Nothing is plugged in at %s. Use a data cable, at the "
-                     "programming socket." % chosen)
+            said = ("Nothing is plugged in at %s. Use a data cable, at the "
+                    "programming socket." % chosen)
+        self._say_on_companion("companion_port_said", said)
         # The board on the port chooses the image, so the line about the
         # image follows the port.
         self._say_on_companion("companion_build",
@@ -322,7 +330,7 @@ class CompanionPage:
         # them, and it found this one.
         self.companion_port = tk.StringVar()
         self.companion_port.trace_add(
-            "write", lambda *_args: self._say_companion_port())
+            "write", lambda *_args: self._port_changed())
         self._field(row, "companion-port", self.companion_port, [],
                     DEFAULT_BOARD_PORT,
                     width=ROW_FIELD_WIDTH).pack(side="left",
