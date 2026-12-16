@@ -57,8 +57,14 @@ static lv_obj_t *mode_now,*mode_button,*mode_caption,*playing_name,*achievement_
 /* The room of the name on the third page: from under the line below "Now
  * playing" at 44 to the line over the achievements. */
 #define NAME_TOP 45
-#define NAME_ROOM 71
+#define NAME_ROOM PANEL_WIDE(71,120)
 #define NAME_FONT (&panel_font_26)
+/* Under that line: the name of the achievements and their count, in the
+ * middle of the room down to the foot of the card. */
+#define ACHIEVEMENTS_Y PANEL_WIDE(160,236)
+/* The card of the session on the second page. The card of the drives
+ * fills the page under it. */
+#define MODE_HIGH PANEL_WIDE(104,120)
 LV_FONT_DECLARE(panel_count_font);
 static void name_show(const char *text);
 static lv_obj_t *drive_rows[PANEL_DRIVES],*drive_names[PANEL_DRIVES];
@@ -81,6 +87,15 @@ static panel_timer_t timer;
  * 100 ms, and the steps of five come every TIMER_HOLD_EVERY_MS of those. */
 static uint32_t hold_counted;
 #define TIMER_HOLD_EVERY_MS 400
+/* The card of the clock, and in the card of the timer under it its row of
+ * - and + and its row of Start and Reset. */
+#define CLOCK_HIGH PANEL_WIDE(136,190)
+/* The gap between two cards of a page of the wide screen, and of most
+ * pages of the square screen. */
+#define CARD_GAP PANEL_WIDE(10,12)
+#define TIMER_ROW PANEL_WIDE(14,24)
+#define TIMER_GO_Y PANEL_WIDE(96,120)
+#define TIMER_GO_HIGH PANEL_WIDE(44,72)
 /* The alarm stays audible with the sound turned right down. */
 #define ALARM_LEAST_VOLUME 40
 /* The fifth page: the card, and the history of the temperatures and the
@@ -121,7 +136,7 @@ static lv_chart_series_t *history_series[PANEL_HISTORY_SERIES];
 #define GPU_ROOM_MIDDLE 168
 _Static_assert(2*GPU_BAR_X+2*GPU_PITCH+GPU_BAR_WIDTH==460-2,"the bars 16 from each side of the card");
 _Static_assert(GPU_BAR_X+GPU_BAR_WIDTH/2-GPU_ROOM_SIDE/2==8,"the outer rooms 8 from the side");
-/* The card of the history, 192 high inside its border. On the left the
+/* The card of the history, HISTORY_HIGH-2 high inside its border. On the left the
  * chart, with the degrees on the left of it and the watts on the right,
  * the time under it, and the legend under the time. The legend runs from
  * the left edge of the chart to its right edge, with one gap between a
@@ -129,16 +144,18 @@ _Static_assert(GPU_BAR_X+GPU_BAR_WIDTH/2-GPU_ROOM_SIDE/2==8,"the outer rooms 8 f
  * fan of the card, as large as the alarm clock has on the clock page,
  * from 10 under the top of the card to 10 over its foot. The foot of the
  * legend is the foot of the column. */
-#define FAN_SIZE 52
-#define FAN_GAP 8
+#define GPU_HIGH PANEL_WIDE(96,112)
+#define HISTORY_HIGH PANEL_WIDE(194,296)
+#define FAN_SIZE PANEL_WIDE(52,76)
+#define FAN_GAP PANEL_WIDE(8,23)
 #define FAN_X (460-10-FAN_SIZE)
 #define FAN_Y 10
 #define CHART_X 52
 #define CHART_Y 14
-#define CHART_WIDTH 288
-#define CHART_HEIGHT 120
+#define CHART_WIDTH PANEL_WIDE(288,264)
 #define LEGEND_Y (FAN_Y+3*FAN_SIZE+2*FAN_GAP-16)
-_Static_assert(FAN_Y+3*FAN_SIZE+2*FAN_GAP+10==194-2,"the column from 10 under the top to 10 over the foot");
+#define CHART_HEIGHT (LEGEND_Y-32-CHART_Y)
+_Static_assert(FAN_Y+3*FAN_SIZE+2*FAN_GAP+10==HISTORY_HIGH-2,"the column from 10 under the top to 10 over the foot");
 _Static_assert(CHART_X+CHART_WIDTH+6+44+8<=FAN_X,"the watts left of the column");
 _Static_assert(TXT_SATURDAY==TXT_SUNDAY+6,"the days of the week in a row, from Sunday as tm_wday counts");
 _Static_assert(TXT_DECEMBER==TXT_JANUARY+11,"the months in a row");
@@ -165,6 +182,11 @@ static lv_obj_t *settings_screen, *sound_value, *sound_status;
 #define PAD_NAME_WIDTH 250
 #define PAD_BAR_WIDTH 368
 static lv_obj_t *pad_area,*pad_icons[PAD_HEAD],*pad_values[PAD_HEAD];
+/* The head: how far in it starts, which on the wide screen is the edge of
+ * the cards under it, and the time in its middle on the wide screen. */
+#define HEAD_X PANEL_WIDE(0,32)
+#define HEAD_CLOCK_W 160
+static lv_obj_t *head_clock;
 /* The page of the panel itself: its firmware, an update when the PC offers
  * one, its network and its power. A column, so the card of the update
  * takes no room while there is none. */
@@ -755,17 +777,22 @@ static void arrange_forget(void)
     arrange_drop();
 }
 /* The band of the start screen. The square screen shows one page of 480
- * at a time. The wide screen shows two side by side, each in a half of the
- * screen with a margin of BAND_MARGIN, and stands the band lower: it is
- * in the middle between the head and the sensors. */
+ * at a time. The wide screen shows two side by side, PAGE_STEP apart, so
+ * that the cards of the two pages have the gap of the cards of one page.
+ * Its pages are higher, and the cards fill the room down to the sensors.
+ * The band is as wide as the two pages, so no third page shows at its
+ * edge. */
 #ifdef PANEL_BOARD_P4
-#define PAGE_STEP (PANEL_SCREEN_W/2)
-#define BAND_MARGIN ((PAGE_STEP-480)/2)
-#define BAND_Y 130
+#define PAGE_STEP 472
+#define BAND_W (PAGE_STEP+480)
+#define BAND_Y 69
 #else
 #define PAGE_STEP 480
+#define BAND_W 480
 #define BAND_Y 70
 #endif
+#define BAND_X ((PANEL_SCREEN_W-BAND_W)/2)
+#define PAGE_H PANEL_WIDE(300,420)
 /* The page the band shows now, read from where the band stands: a swipe
  * that did not carry far enough left it on the page it was on. The start
  * page while there is no band. */
@@ -1572,14 +1599,12 @@ static void cpu_tile_clicked(lv_event_t *e){(void)e;feedback();sensor_menu(false
  * 153 and at 306. What stands in the card counts from inside its border,
  * one further in, so those lines are at 152 and 305 there, and each third
  * is SENSOR_FIELD-1 wide. See the card in panel_ui_create. */
-#ifdef PANEL_BOARD_P4
-#define SENSOR_FIELD 330
-#else
-#define SENSOR_FIELD 153
-#endif
-/* The card of the three, in the middle of the screen. */
+#define SENSOR_FIELD PANEL_WIDE(153,310)
+/* The card of the three, in the middle of the screen and under the band.
+ * On the wide screen its edges are those of the cards above it. */
 #define FOOT_W (3*SENSOR_FIELD+1)
 #define FOOT_X ((PANEL_SCREEN_W-FOOT_W)/2)
+#define FOOT_Y (BAND_Y+PAGE_H+PANEL_WIDE(16,12))
 /* From the sign of a third to its words. */
 #define SENSOR_GAP 9
 /* How wide a text is in a font. */
@@ -1988,8 +2013,17 @@ static void enable(lv_obj_t *o,bool on)
  * desktop has the button of the colour and the brightness under its arrows,
  * across the card as the button of SteamOS on the page of the CPU is, and
  * the card of Game Mode a line in that place. */
-#define LED_DESKTOP_HIGH 158
-#define LED_GAME_HIGH 134
+#define LED_DESKTOP_HIGH PANEL_WIDE(158,212)
+#define LED_GAME_HIGH PANEL_WIDE(134,196)
+#define LED_GAP PANEL_WIDE(8,12)
+/* In each card: the line under the title, the row of the arrows, and the
+ * note under them. The button of the colour has the place of the note of
+ * the desktop. */
+#define LED_LINE_Y PANEL_WIDE(40,52)
+#define LED_ROW PANEL_WIDE(48,68)
+#define LED_ROW_HIGH PANEL_WIDE(52,60)
+#define LOOK_Y PANEL_WIDE(108,144)
+#define LOOK_HIGH PANEL_WIDE(36,44)
 /* In the button: the dot of the colour, and the room after it. */
 #define LOOK_DOT 14
 #define LOOK_GAP 8
@@ -2553,67 +2587,71 @@ static void cpu_clicked(lv_event_t *e)
     if(cpu_send)cpu_send(profile);
     cpu_show(&last_state);
 }
+/* The card of the profiles. The card of what runs fills the page under
+ * it. */
+#define CPU_HIGH PANEL_WIDE(170,226)
 static void cpu_page(lv_obj_t *page)
 {
-    lv_obj_t *card=panel(page,10,0,460,170,CARD,true);
-    icon(card,&icon_cpu,14,14,MUTED);
-    text_at(card,panel_text(TXT_CPU_TITLE),52,16,380,&panel_font_14,MUTED);
-    line(card,14,44,432,1);
+    lv_obj_t *card=panel(page,10,0,460,CPU_HIGH,CARD,true);
+    icon(card,&icon_cpu,14,PANEL_WIDE(14,20),MUTED);
+    text_at(card,panel_text(TXT_CPU_TITLE),52,PANEL_WIDE(16,22),380,&panel_font_14,MUTED);
+    line(card,14,PANEL_WIDE(44,52),432,1);
     /* The three from the least power to the most, side by side, and the way
      * back to SteamOS under them across the card. */
     for(int p=0;p<PANEL_CPU_STEAMOS;p++)
-        cpu_buttons[p]=button(card,panel_text(panel_cpu_name(p)),14+p*146,56,138,56,cpu_clicked,p);
-    cpu_buttons[PANEL_CPU_STEAMOS]=button(card,panel_text(TXT_CPU_STEAMOS),14,120,430,40,
-                                          cpu_clicked,PANEL_CPU_STEAMOS);
+        cpu_buttons[p]=button(card,panel_text(panel_cpu_name(p)),14+p*146,PANEL_WIDE(56,68),138,
+                              PANEL_WIDE(56,72),cpu_clicked,p);
+    cpu_buttons[PANEL_CPU_STEAMOS]=button(card,panel_text(TXT_CPU_STEAMOS),14,PANEL_WIDE(120,154),430,
+                                          PANEL_WIDE(40,52),cpu_clicked,PANEL_CPU_STEAMOS);
     lv_obj_set_style_text_font(cpu_buttons[PANEL_CPU_STEAMOS],&panel_font_14,0);
     lv_obj_set_ext_click_area(cpu_buttons[PANEL_CPU_STEAMOS],4);
     for(int p=0;p<PANEL_CPU_PROFILES;p++){cpu_lit[p]=-1;enable(cpu_buttons[p],false);}
-    lv_obj_t *now=panel(page,10,180,460,120,CARD,true);
-    text_at(now,panel_text(TXT_CPU_RUNNING),16,12,300,&panel_font_14,MUTED);
-    cpu_running=text_at(now,"--",16,34,428,&panel_font_18,TEXT);
-    cpu_driver_line=text_at(now,"",16,62,428,&panel_font_12,MUTED);
-    cpu_note=text_at(now,"",16,88,428,&panel_font_12,MUTED);
+    lv_obj_t *now=panel(page,10,CPU_HIGH+CARD_GAP,460,PAGE_H-CPU_HIGH-CARD_GAP,CARD,true);
+    text_at(now,panel_text(TXT_CPU_RUNNING),16,PANEL_WIDE(12,22),300,&panel_font_14,MUTED);
+    cpu_running=text_at(now,"--",16,PANEL_WIDE(34,48),428,&panel_font_18,TEXT);
+    cpu_driver_line=text_at(now,"",16,PANEL_WIDE(62,82),428,&panel_font_12,MUTED);
+    cpu_note=text_at(now,"",16,PANEL_WIDE(88,114),428,&panel_font_12,MUTED);
 }
 /* One card of the page, "y" down the page. */
 static void led_card(lv_obj_t *page,panel_led_mode_t m,int y)
 {
     led_card_t *c=&led_cards[m];
     lv_obj_t *card=panel(page,10,y,460,m==PANEL_LED_DESKTOP?LED_DESKTOP_HIGH:LED_GAME_HIGH,CARD,true);
-    icon(card,m==PANEL_LED_GAME?&icon_gamepad_2:&icon_monitor,14,14,MUTED);
-    text_at(card,panel_text(m==PANEL_LED_GAME?TXT_LED_GAME:TXT_LED_DESKTOP),52,16,290,&panel_font_14,MUTED);
-    c->now=text_at(card,panel_text(TXT_LED_NOW),346,16,100,&panel_font_14,ACCENT_TEXT);
+    icon(card,m==PANEL_LED_GAME?&icon_gamepad_2:&icon_monitor,14,LED_LINE_Y-26,MUTED);
+    text_at(card,panel_text(m==PANEL_LED_GAME?TXT_LED_GAME:TXT_LED_DESKTOP),52,LED_LINE_Y-24,290,&panel_font_14,MUTED);
+    c->now=text_at(card,panel_text(TXT_LED_NOW),346,LED_LINE_Y-24,100,&panel_font_14,ACCENT_TEXT);
     lv_obj_set_style_text_align(c->now,LV_TEXT_ALIGN_RIGHT,0);
     lv_obj_add_flag(c->now,LV_OBJ_FLAG_HIDDEN);
-    line(card,14,40,432,1);
-    c->back=button(card,LV_SYMBOL_LEFT,14,48,72,52,led_step,m*2);
-    c->next=button(card,LV_SYMBOL_RIGHT,372,48,72,52,led_step,m*2+1);
+    line(card,14,LED_LINE_Y,432,1);
+    c->back=button(card,LV_SYMBOL_LEFT,14,LED_ROW,72,LED_ROW_HIGH,led_step,m*2);
+    c->next=button(card,LV_SYMBOL_RIGHT,372,LED_ROW,72,LED_ROW_HIGH,led_step,m*2+1);
     lv_obj_set_style_text_font(c->back,&panel_font_24,0);
     lv_obj_set_style_text_font(c->next,&panel_font_24,0);
     enable(c->back,false);enable(c->next,false);
-    c->name=text_at(card,panel_text(TXT_LED_UNKNOWN),94,48+(52-lv_font_get_line_height(&panel_font_24))/2,
+    c->name=text_at(card,panel_text(TXT_LED_UNKNOWN),94,LED_ROW+(LED_ROW_HIGH-lv_font_get_line_height(&panel_font_24))/2,
                     270,&panel_font_24,TEXT);
     center_text(c->name);
-    c->note=text_at(card,"",14,m==PANEL_LED_DESKTOP?118:108,430,&panel_font_12,MUTED);
+    c->note=text_at(card,"",14,m==PANEL_LED_DESKTOP?PANEL_WIDE(118,158):PANEL_WIDE(108,154),430,&panel_font_12,MUTED);
     center_text(c->note);
     /* Hidden until the mirror. profile_show sets what it holds. */
-    profile_buttons[m]=button(card,"",PROFILE_X,48,PROFILE_WIDE,52,profile_clicked,m);
+    profile_buttons[m]=button(card,"",PROFILE_X,LED_ROW,PROFILE_WIDE,LED_ROW_HIGH,profile_clicked,m);
     lv_obj_add_flag(profile_buttons[m],LV_OBJ_FLAG_HIDDEN);
-    profile_words[m]=text_at(profile_buttons[m],"",0,(52-2-lv_font_get_line_height(&panel_font_16))/2,
+    profile_words[m]=text_at(profile_buttons[m],"",0,(LED_ROW_HIGH-2-lv_font_get_line_height(&panel_font_16))/2,
                              PROFILE_WIDE-2,&panel_font_16,TEXT);
     center_text(profile_words[m]);
     profile_beside[m]=false;
     if(m==PANEL_LED_GAME)return;
     /* Hidden until a scene that uses it. look_button_show sets what it holds,
      * and where. */
-    look_button=button(card,"",14,108,430,36,look_clicked,0);
+    look_button=button(card,"",14,LOOK_Y,430,LOOK_HIGH,look_clicked,0);
     lv_obj_set_ext_click_area(look_button,6);
     lv_obj_add_flag(look_button,LV_OBJ_FLAG_HIDDEN);
-    look_dot=panel(look_button,0,(36-2-LOOK_DOT)/2,LOOK_DOT,LOOK_DOT,TEXT,false);
+    look_dot=panel(look_button,0,(LOOK_HIGH-2-LOOK_DOT)/2,LOOK_DOT,LOOK_DOT,TEXT,false);
     lv_obj_set_style_radius(look_dot,LV_RADIUS_CIRCLE,0);
     lv_obj_set_style_border_width(look_dot,1,0);lv_obj_set_style_border_color(look_dot,lv_color_hex(MUTED),0);
     lv_obj_remove_flag(look_dot,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(look_dot,LV_OBJ_FLAG_HIDDEN);
-    look_words=text_at(look_button,"",0,(36-2-lv_font_get_line_height(&panel_font_16))/2,
+    look_words=text_at(look_button,"",0,(LOOK_HIGH-2-lv_font_get_line_height(&panel_font_16))/2,
                        LV_SIZE_CONTENT,&panel_font_16,TEXT);
     look_dot_rgb=-1;
 }
@@ -3011,12 +3049,19 @@ static void drive_row(lv_obj_t *parent,int index,int y)
     lv_obj_remove_flag(drive_bars[index],LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(drive_rows[index],LV_OBJ_FLAG_HIDDEN);
 }
+/* The three buttons of the card of the PC, from POWER_TOP down. On the
+ * wide screen they are higher and share the room of the higher card. */
+#define POWER_HIGH PANEL_WIDE(56,76)
+#define POWER_TOP PANEL_WIDE(82,106)
+#define POWER_STEP PANEL_WIDE(74,110)
+/* The buttons at the foot of a card of the first page. */
+#define BIG_BUTTON_HIGH PANEL_WIDE(56,72)
 static lv_obj_t *power_button(lv_obj_t *parent,const char *caption,const lv_image_dsc_t *source,int y,panel_action_t action)
 {
-    lv_obj_t *b=button(parent,"",14,y,196,56,clicked,action);
+    lv_obj_t *b=button(parent,"",14,y,196,POWER_HIGH,clicked,action);
     uint32_t color=action==PANEL_POWEROFF?RED:MUTED;
-    icon(b,source,14,14,color);
-    text_at(b,caption,54,18,136,&panel_font_16,color);
+    icon(b,source,14,POWER_HIGH/2-14,color);
+    text_at(b,caption,54,POWER_HIGH/2-10,136,&panel_font_16,color);
     if(action==PANEL_POWEROFF){lv_obj_set_style_bg_color(b,lv_color_hex(palette.danger),0);lv_obj_set_style_border_color(b,lv_color_hex(palette.danger_edge),0);}
     return b;
 }
@@ -3074,7 +3119,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     for(int p=0;p<PANEL_CPU_PROFILES;p++){cpu_buttons[p]=NULL;cpu_lit[p]=-1;}
     cpu_running=NULL;cpu_driver_line=NULL;cpu_note=NULL;cpu_wanted=-1;cpu_refused=false;
     playing_name=NULL;achievement_count=NULL;no_drives=NULL;esp_power=NULL;wifi_mark=NULL;
-    clock_digits=NULL;clock_date=NULL;timer_value=NULL;timer_minus=NULL;timer_plus=NULL;
+    clock_digits=NULL;clock_date=NULL;head_clock=NULL;timer_value=NULL;timer_minus=NULL;timer_plus=NULL;
     timer_go=NULL;timer_go_label=NULL;timer_reset=NULL;alarm_layer=NULL;
     alarm_clock_button=NULL;alarm_clock_icon=NULL;alarm_clock_ring_layer=NULL;alarm_clock_forget();
     gpu_load_value=NULL;gpu_load_track=NULL;gpu_load_bar=NULL;
@@ -3100,7 +3145,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     lv_obj_set_style_text_font(s,&panel_font_16,0);
     /* The PC and its connection, and the whole of it one place to tap: the
      * page of the PC opens from it. */
-    pc_area=head_area(s,0,234,pc_clicked);
+    pc_area=head_area(s,HEAD_X,234,pc_clicked);
     lv_obj_t *monitor=icon(pc_area,&icon_monitor,14,19,MUTED);
     lv_obj_remove_flag(monitor,LV_OBJ_FLAG_CLICKABLE);
     line(pc_area,50,16,1,28);
@@ -3108,12 +3153,19 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     lv_obj_remove_flag(connection,LV_OBJ_FLAG_CLICKABLE);
     dot=panel(pc_area,202,26,9,9,palette.offline,false);lv_obj_set_style_radius(dot,LV_RADIUS_CIRCLE,0);
     lv_obj_remove_flag(dot,LV_OBJ_FLAG_CLICKABLE);
-    line(s,234,16,1,28);
+    line(s,HEAD_X+234,16,1,28);
+#ifdef PANEL_BOARD_P4
+    /* The time, in the middle of the head. The clock page has it too, but
+     * that page is not always on the screen. */
+    head_clock=text_at(s,"",(PANEL_SCREEN_W-HEAD_CLOCK_W)/2,(57-lv_font_get_line_height(&panel_font_24))/2,
+                       HEAD_CLOCK_W,&panel_font_24,TEXT);
+    center_text(head_clock);
+#endif
     /* The controllers, two side by side over the whole right of the head,
      * with no caption: the icon says what the number is. The value stands
      * at the height of the middle of its icon. A tap anywhere on the two
      * opens the page of the controllers, which has room for four. */
-    pad_area=head_area(s,PANEL_SCREEN_W-245,245,pads_clicked);
+    pad_area=head_area(s,PANEL_SCREEN_W-245-HEAD_X,245,pads_clicked);
     {
         int32_t high=lv_font_get_line_height(&panel_font_16);
         for(int i=0;i<PAD_HEAD;i++){
@@ -3141,11 +3193,11 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * a clickable object, and a band that takes a press swallows the one
      * meant for a button on it. */
     band=lv_obj_create(s);lv_obj_remove_style_all(band);
-    lv_obj_set_pos(band,0,BAND_Y);lv_obj_set_size(band,PANEL_SCREEN_W,302);
+    lv_obj_set_pos(band,BAND_X,BAND_Y);lv_obj_set_size(band,BAND_W,PAGE_H+2);
     lv_obj_set_scroll_dir(band,LV_DIR_HOR);
 #ifdef PANEL_BOARD_P4
-    /* Two pages side by side. A page snaps to the left edge, inside a
-     * margin of BAND_MARGIN, and the next page stands to its right. */
+    /* Two pages side by side. A page snaps to the left edge of the band,
+     * and the next page stands to its right. */
     lv_obj_set_scroll_snap_x(band,LV_SCROLL_SNAP_START);
 #else
     lv_obj_set_scroll_snap_x(band,LV_SCROLL_SNAP_CENTER);
@@ -3153,9 +3205,6 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     lv_obj_add_flag(band,LV_OBJ_FLAG_SCROLL_ONE);
     lv_obj_remove_flag(band,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_pad_all(band,0,0);
-#ifdef PANEL_BOARD_P4
-    lv_obj_set_style_pad_hor(band,BAND_MARGIN,0);
-#endif
     lv_obj_set_scrollbar_mode(band,LV_SCROLLBAR_MODE_OFF);
     /* Each page at its place, in the order somebody chose. The pages are
      * built in the order of the firmware and stand where their place is,
@@ -3164,7 +3213,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     page_hidden=panel_pages_hidden(local.page_hidden);
     lv_obj_t *page[PANEL_PAGES];
     for(int i=0;i<PANEL_PAGES;i++){
-        page[i]=panel(band,0,0,480,300,BG,false);
+        page[i]=panel(band,0,0,480,PAGE_H,BG,false);
         lv_obj_set_style_bg_opa(page[i],LV_OPA_TRANSP,0);
         lv_obj_remove_flag(page[i],LV_OBJ_FLAG_CLICKABLE);
         band_pages[i]=page[i];
@@ -3175,63 +3224,68 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     /* No marks under the band for the page on the screen. There were
      * three, and its owner found them of no use and not good to look at.
      * check_pages holds the room between the band and the sensors empty. */
-    lv_obj_t *left=panel(page[0],10,0,222,300,CARD,true);
-    lv_obj_t *right=panel(page[0],244,0,226,300,CARD,true);
-    icon(left,&icon_volume_2,12,26,MUTED);text_at(left,panel_text(TXT_PC_AUDIO),70,19,78,&panel_font_12,MUTED);
-    audio_status=text_at(left,"--",70,40,82,&panel_font_18,TEXT);
-    audio_toggle=button(left,"",154,24,54,48,clicked,PANEL_MUTE);controls[PANEL_MUTE]=audio_toggle;
+    lv_obj_t *left=panel(page[0],10,0,222,PAGE_H,CARD,true);
+    lv_obj_t *right=panel(page[0],244,0,226,PAGE_H,CARD,true);
+    icon(left,&icon_volume_2,12,PANEL_WIDE(26,34),MUTED);
+    text_at(left,panel_text(TXT_PC_AUDIO),70,PANEL_WIDE(19,27),78,&panel_font_12,MUTED);
+    audio_status=text_at(left,"--",70,PANEL_WIDE(40,48),82,&panel_font_18,TEXT);
+    audio_toggle=button(left,"",154,PANEL_WIDE(24,32),54,48,clicked,PANEL_MUTE);controls[PANEL_MUTE]=audio_toggle;
     lv_obj_set_style_bg_opa(audio_toggle,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(audio_toggle,0,0);
     lv_obj_t *track=panel(audio_toggle,0,10,52,28,ACCENT,false);lv_obj_remove_flag(track,LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_radius(track,LV_RADIUS_CIRCLE,0);
     audio_knob=knob_in(track,27,3,22);
     lv_obj_set_user_data(audio_toggle,track);
-    line(left,16,108,190,1);
-    center_text(text_at(left,panel_text(TXT_PC_VOLUME),12,131,196,&panel_font_14,MUTED));
-    volume=text_at(left,"-- %",12,162,196,&panel_font_32,TEXT);center_text(volume);
+    line(left,16,PANEL_WIDE(108,116),190,1);
+    center_text(text_at(left,panel_text(TXT_PC_VOLUME),12,PANEL_WIDE(131,186),196,&panel_font_14,MUTED));
+    volume=text_at(left,"-- %",12,PANEL_WIDE(162,217),196,&panel_font_32,TEXT);center_text(volume);
     /* Two buttons over the width of the card, and nothing between them.
      * The number was there twice: once in the big label above, and once
      * again in a box between these two, which said the same thing in a
      * smaller font. The room it took is theirs now, and the sign on each
      * one grew with it. */
-    controls[PANEL_VOLUME_DOWN]=button(left,LV_SYMBOL_MINUS,12,228,92,56,clicked,PANEL_VOLUME_DOWN);
-    controls[PANEL_VOLUME_UP]=button(left,LV_SYMBOL_PLUS,116,228,92,56,clicked,PANEL_VOLUME_UP);
+    controls[PANEL_VOLUME_DOWN]=button(left,LV_SYMBOL_MINUS,12,PAGE_H-16-BIG_BUTTON_HIGH,92,BIG_BUTTON_HIGH,
+                                       clicked,PANEL_VOLUME_DOWN);
+    controls[PANEL_VOLUME_UP]=button(left,LV_SYMBOL_PLUS,116,PAGE_H-16-BIG_BUTTON_HIGH,92,BIG_BUTTON_HIGH,
+                                     clicked,PANEL_VOLUME_UP);
     lv_obj_set_style_text_font(controls[PANEL_VOLUME_DOWN],&panel_font_24,0);
     lv_obj_set_style_text_font(controls[PANEL_VOLUME_UP],&panel_font_24,0);
-    icon(right,&icon_monitor,22,19,MUTED);
-    text_at(right,panel_text(TXT_PC_CONTROL),60,23,160,&panel_font_14,MUTED);
-    line(right,14,64,196,1);
-    controls[PANEL_SUSPEND]=power_button(right,panel_text(TXT_SUSPEND),&icon_moon,82,PANEL_SUSPEND);
-    controls[PANEL_REBOOT]=power_button(right,panel_text(TXT_REBOOT),&icon_rotate_cw,156,PANEL_REBOOT);
-    controls[PANEL_POWEROFF]=power_button(right,panel_text(TXT_POWEROFF),&icon_power,230,PANEL_POWEROFF);
+    icon(right,&icon_monitor,22,PANEL_WIDE(19,27),MUTED);
+    text_at(right,panel_text(TXT_PC_CONTROL),60,PANEL_WIDE(23,31),160,&panel_font_14,MUTED);
+    line(right,14,PANEL_WIDE(64,72),196,1);
+    controls[PANEL_SUSPEND]=power_button(right,panel_text(TXT_SUSPEND),&icon_moon,POWER_TOP,PANEL_SUSPEND);
+    controls[PANEL_REBOOT]=power_button(right,panel_text(TXT_REBOOT),&icon_rotate_cw,POWER_TOP+POWER_STEP,
+                                        PANEL_REBOOT);
+    controls[PANEL_POWEROFF]=power_button(right,panel_text(TXT_POWEROFF),&icon_power,POWER_TOP+2*POWER_STEP,
+                                          PANEL_POWEROFF);
     /* In the place of the first of them, and hidden while the PC answers.
      * Standby, restart and switch off mean nothing to a machine that is
      * already off, so the card shows this instead of three buttons that
      * cannot do anything. */
-    wake_button=power_button(right,panel_text(TXT_WAKE),&icon_power,82,PANEL_WAKE);
-    wake_what=text_at(right,panel_text(TXT_WAKE_WHAT),16,152,192,&panel_font_12,MUTED);
+    wake_button=power_button(right,panel_text(TXT_WAKE),&icon_power,POWER_TOP,PANEL_WAKE);
+    wake_what=text_at(right,panel_text(TXT_WAKE_WHAT),16,POWER_TOP+POWER_HIGH+14,192,&panel_font_12,MUTED);
     lv_label_set_long_mode(wake_what,LV_LABEL_LONG_WRAP);
     lv_obj_add_flag(wake_button,LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(wake_what,LV_OBJ_FLAG_HIDDEN);
     /* The second page: which session runs, and how full each drive is.
      * Two answers about the machine rather than about what is on it, which
      * is why they share a page. */
-    lv_obj_t *mode_card=panel(page[1],10,0,460,104,CARD,true);
-    icon(mode_card,&icon_monitor,14,18,MUTED);
-    text_at(mode_card,panel_text(TXT_MODE),52,14,180,&panel_font_12,MUTED);
-    mode_now=text_at(mode_card,"--",52,34,180,&panel_font_24,TEXT);
-    mode_button=button(mode_card,"",236,20,208,64,clicked,PANEL_DESKTOP_MODE);
-    mode_caption=text_at(mode_button,"",10,22,188,&panel_font_16,TEXT);
+    lv_obj_t *mode_card=panel(page[1],10,0,460,MODE_HIGH,CARD,true);
+    icon(mode_card,&icon_monitor,14,PANEL_WIDE(18,26),MUTED);
+    text_at(mode_card,panel_text(TXT_MODE),52,PANEL_WIDE(14,22),180,&panel_font_12,MUTED);
+    mode_now=text_at(mode_card,"--",52,PANEL_WIDE(34,42),180,&panel_font_24,TEXT);
+    mode_button=button(mode_card,"",236,PANEL_WIDE(20,24),208,PANEL_WIDE(64,72),clicked,PANEL_DESKTOP_MODE);
+    mode_caption=text_at(mode_button,"",10,PANEL_WIDE(22,26),188,&panel_font_16,TEXT);
     center_text(mode_caption);
-    lv_obj_t *disk_card=panel(page[1],10,116,460,184,CARD,true);
+    lv_obj_t *disk_card=panel(page[1],10,MODE_HIGH+12,460,PAGE_H-MODE_HIGH-12,CARD,true);
     icon(disk_card,&icon_circuit_board,14,14,MUTED);
     text_at(disk_card,panel_text(TXT_DRIVES),52,16,240,&panel_font_14,MUTED);
     line(disk_card,14,44,432,1);
-    for(int i=0;i<PANEL_DRIVES;i++)drive_row(disk_card,i,58+i*46);
+    for(int i=0;i<PANEL_DRIVES;i++)drive_row(disk_card,i,PANEL_WIDE(58,64)+i*PANEL_WIDE(46,64));
     no_drives=text_at(disk_card,panel_text(TXT_NO_DRIVES),DRIVE_MARGIN,70,DRIVE_BAR_WIDTH,&panel_font_14,MUTED);
     lv_obj_add_flag(no_drives,LV_OBJ_FLAG_HIDDEN);
     /* The third page: what is on the machine. One card and one name, and
      * the room under it is deliberate: the picture Steam already keeps for
      * every game goes there, and that is a step of its own. */
-    lv_obj_t *play_card=panel(page[2],10,0,460,300,CARD,true);
+    lv_obj_t *play_card=panel(page[2],10,0,460,PAGE_H,CARD,true);
     icon(play_card,&icon_gamepad_2,14,14,MUTED);
     text_at(play_card,panel_text(TXT_PLAYING),52,16,240,&panel_font_14,MUTED);
     line(play_card,14,44,432,1);
@@ -3252,8 +3306,8 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * font is one of this firmware's own, with only the glyphs a count
      * needs. See panel_count_font.c. */
     line(play_card,14,NAME_TOP+NAME_ROOM,432,1);
-    center_text(text_at(play_card,panel_text(TXT_ACHIEVEMENTS),20,160,420,&panel_font_20,MUTED));
-    achievement_count=text_at(play_card,"--",20,196,420,&panel_count_font,TEXT);
+    center_text(text_at(play_card,panel_text(TXT_ACHIEVEMENTS),20,ACHIEVEMENTS_Y,420,&panel_font_20,MUTED));
+    achievement_count=text_at(play_card,"--",20,ACHIEVEMENTS_Y+36,420,&panel_count_font,TEXT);
     center_text(achievement_count);
     /* The fourth page: the time of day, and a timer under it.
      *
@@ -3261,10 +3315,10 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * this firmware's own with only what a clock needs. See
      * panel_clock_font.c. What is left of the timer uses the font of the
      * achievements, which holds ":" for this. */
-    lv_obj_t *clock_card=panel(page[3],10,0,460,136,CARD,true);
-    clock_digits=text_at(clock_card,"--:--",20,14,420,&panel_clock_font,TEXT);
+    lv_obj_t *clock_card=panel(page[3],10,0,460,CLOCK_HIGH,CARD,true);
+    clock_digits=text_at(clock_card,"--:--",20,PANEL_WIDE(14,41),420,&panel_clock_font,TEXT);
     center_text(clock_digits);
-    clock_date=text_at(clock_card,panel_text(TXT_CLOCK_UNSET),20,96,420,&panel_font_18,MUTED);
+    clock_date=text_at(clock_card,panel_text(TXT_CLOCK_UNSET),20,PANEL_WIDE(96,123),420,&panel_font_18,MUTED);
     center_text(clock_date);
     /* The alarm clock, in the top right corner of the card: right of the
      * digits even at their widest. See alarm_clock_open. */
@@ -3273,9 +3327,9 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     alarm_clock_icon=icon(alarm_clock_button,&icon_alarm_clock,(ALARM_BUTTON_SIZE-26)/2,
                           (ALARM_BUTTON_SIZE-26)/2,MUTED);
     alarm_clock_mark();
-    lv_obj_t *timer_card=panel(page[3],10,146,460,154,CARD,true);
-    timer_minus=button(timer_card,LV_SYMBOL_MINUS,14,14,84,72,timer_step,-1);
-    timer_plus=button(timer_card,LV_SYMBOL_PLUS,362,14,84,72,timer_step,1);
+    lv_obj_t *timer_card=panel(page[3],10,CLOCK_HIGH+CARD_GAP,460,PAGE_H-CLOCK_HIGH-CARD_GAP,CARD,true);
+    timer_minus=button(timer_card,LV_SYMBOL_MINUS,14,TIMER_ROW,84,72,timer_step,-1);
+    timer_plus=button(timer_card,LV_SYMBOL_PLUS,362,TIMER_ROW,84,72,timer_step,1);
     lv_obj_t *steps[]={timer_minus,timer_plus};
     for(int i=0;i<2;i++){
         lv_obj_set_style_text_font(steps[i],&panel_font_24,0);
@@ -3284,11 +3338,11 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
         lv_obj_add_event_cb(steps[i],timer_step,LV_EVENT_LONG_PRESSED,sign);
         lv_obj_add_event_cb(steps[i],timer_step,LV_EVENT_LONG_PRESSED_REPEAT,sign);
     }
-    timer_value=text_at(timer_card,"00:00",98,20,264,&panel_count_font,TEXT);
+    timer_value=text_at(timer_card,"00:00",98,TIMER_ROW+6,264,&panel_count_font,TEXT);
     center_text(timer_value);
-    timer_go=button(timer_card,panel_text(TXT_START),14,96,212,44,timer_go_clicked,0);
+    timer_go=button(timer_card,panel_text(TXT_START),14,TIMER_GO_Y,212,TIMER_GO_HIGH,timer_go_clicked,0);
     timer_go_label=lv_obj_get_child(timer_go,0);
-    timer_reset=button(timer_card,panel_text(TXT_RESET),234,96,212,44,timer_reset_clicked,0);
+    timer_reset=button(timer_card,panel_text(TXT_RESET),234,TIMER_GO_Y,212,TIMER_GO_HIGH,timer_reset_clicked,0);
     timer_show();
     /* A new screen for a new language, while the timer or the alarm
      * rings. */
@@ -3300,7 +3354,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * each with a bar. Under them the history of the two temperatures and
      * the power, with the degrees on the left and the watts on the right,
      * and Cooling Boost and the fan of the card over it. */
-    lv_obj_t *gpu_card=panel(page[4],10,0,460,96,CARD,true);
+    lv_obj_t *gpu_card=panel(page[4],10,0,460,GPU_HIGH,CARD,true);
     const panel_text_id_t gpu_names[3]={TXT_GPU_LOAD,TXT_GPU_VRAM,TXT_GPU_CLOCK};
     lv_obj_t *gpu_values[3];
     lv_obj_t **tracks[3]={&gpu_load_track,&vram_track,&gpu_clock_track};
@@ -3308,11 +3362,11 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     for(int i=0;i<3;i++){
         int bar_x=GPU_BAR_X+i*GPU_PITCH,room=i==1?GPU_ROOM_MIDDLE:GPU_ROOM_SIDE;
         int text_x=bar_x+GPU_BAR_WIDTH/2-room/2;
-        center_text(text_at(gpu_card,panel_text(gpu_names[i]),text_x,12,room,&panel_font_14,MUTED));
-        gpu_values[i]=text_at(gpu_card,"--",text_x,34,room,&panel_font_24,TEXT);
+        center_text(text_at(gpu_card,panel_text(gpu_names[i]),text_x,PANEL_WIDE(12,18),room,&panel_font_14,MUTED));
+        gpu_values[i]=text_at(gpu_card,"--",text_x,PANEL_WIDE(34,42),room,&panel_font_24,TEXT);
         lv_obj_set_height(gpu_values[i],lv_font_get_line_height(&panel_font_24));
         center_text(gpu_values[i]);
-        *tracks[i]=panel(gpu_card,bar_x,72,GPU_BAR_WIDTH,8,EDGE,false);
+        *tracks[i]=panel(gpu_card,bar_x,PANEL_WIDE(72,84),GPU_BAR_WIDTH,8,EDGE,false);
         lv_obj_set_style_radius(*tracks[i],LV_RADIUS_CIRCLE,0);
         lv_obj_remove_flag(*tracks[i],LV_OBJ_FLAG_CLICKABLE);
         *bars[i]=panel(*tracks[i],0,0,0,8,ACCENT,false);
@@ -3321,7 +3375,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
         lv_obj_add_flag(*tracks[i],LV_OBJ_FLAG_HIDDEN);
     }
     gpu_load_value=gpu_values[0];vram_value=gpu_values[1];gpu_clock_value=gpu_values[2];
-    lv_obj_t *history_card=panel(page[4],10,106,460,194,CARD,true);
+    lv_obj_t *history_card=panel(page[4],10,GPU_HIGH+CARD_GAP,460,HISTORY_HIGH,CARD,true);
     /* The column of the fan, with no names on the icons: see fan_show.
      * Hidden until the PC says that it has LACT. */
     for(int i=0;i<FAN_BUTTONS;i++){
@@ -3400,7 +3454,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     /* The sixth page: the effect of the LED bar of the PC, a card for the
      * desktop and one for Game Mode. See led_show. */
     led_card(page[PANEL_PAGE_LED],PANEL_LED_DESKTOP,0);
-    led_card(page[PANEL_PAGE_LED],PANEL_LED_GAME,LED_DESKTOP_HIGH+8);
+    led_card(page[PANEL_PAGE_LED],PANEL_LED_GAME,LED_DESKTOP_HIGH+LED_GAP);
     /* The seventh page: the energy profile of the CPU of the PC. See
      * cpu_show. */
     cpu_page(page[PANEL_PAGE_CPU]);
@@ -3413,7 +3467,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * A tap on the processor opens the choice of its temperature sensor,
      * and a tap on the card or its power the choice of the card's. Each of
      * the two is a field of its own that lights up while it is pressed. */
-    lv_obj_t *foot=panel(s,FOOT_X,PANEL_SCREEN_H-94,FOOT_W,48,CARD,true);
+    lv_obj_t *foot=panel(s,FOOT_X,FOOT_Y,FOOT_W,48,CARD,true);
     lv_obj_remove_flag(foot,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *cpu_tile=sensor_field(foot,0,SENSOR_FIELD-1,cpu_tile_clicked);
     lv_obj_t *gpu_tile=sensor_field(foot,SENSOR_FIELD,2*SENSOR_FIELD-1,gpu_tile_clicked);
@@ -3732,6 +3786,8 @@ void panel_ui_update(const panel_state_t *s)
         if(known)snprintf(text,sizeof text,"%02d:%02d",s->hour,s->minute);
         else snprintf(text,sizeof text,"--:--");
         set_text(clock_digits,text);
+        /* Nothing in the head until the network set the clock. */
+        if(head_clock)set_text(head_clock,known?text:"");
         if(known)panel_text_date(text,sizeof text,s->weekday,s->day,s->month);
         else snprintf(text,sizeof text,"%s",panel_text(TXT_CLOCK_UNSET));
         set_text(clock_date,text);

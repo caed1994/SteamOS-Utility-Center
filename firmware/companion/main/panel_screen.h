@@ -23,3 +23,11 @@
 /* Where that column starts on the screen. */
 #define PANEL_COLUMN_X ((PANEL_SCREEN_W-PANEL_COLUMN)/2)
 #define PANEL_COLUMN_Y ((PANEL_SCREEN_H-PANEL_COLUMN)/2)
+
+/* A number of a screen on the square screen, and its number on the wide
+ * screen. The start screen of the wide screen uses it for its pages. */
+#ifdef PANEL_BOARD_P4
+#define PANEL_WIDE(square, wide) (wide)
+#else
+#define PANEL_WIDE(square, wide) (square)
+#endif

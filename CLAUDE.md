@@ -44,7 +44,7 @@ needs that file.
 | `decky/` | the Game Mode plugin (TypeScript and `main.py`) |
 | `firmware/companion/` | the wall panel firmware (ESP-IDF, LVGL) |
 | `firmware/companion/preview/` | host builds of the screen with LVGL: checks and a preview |
-| `firmware/companion-p4/` | the wall panel firmware for the Elecrow CrowPanel Advanced 9" (ESP32-P4, board V1.2): the logic of `firmware/companion/main` with its own `p4_` board files, CI `companion-p4-firmware.yml`, image in `prebuilt/` (`tests/test_panel_p4.py`). `PANEL_BOARD_P4` gives 1024 x 600 (`panel_screen.h`): two pages side by side, each other screen a column of 480 in the middle. Without it each number of `ui.c` is that of the Waveshare build. A P4 preview: `cmake -DPANEL_BOARD_P4=ON` |
+| `firmware/companion-p4/` | the wall panel firmware for the Elecrow CrowPanel Advanced 9" (ESP32-P4, board V1.2): the logic of `firmware/companion/main` with its own `p4_` board files, CI `companion-p4-firmware.yml`, image in `prebuilt/` (`tests/test_panel_p4.py`). `PANEL_BOARD_P4` gives 1024 x 600 (`panel_screen.h`): two pages of 480 x 420 side by side (`PAGE_STEP` 472), a gap of 12 between each two cards, the time in the middle of the head (`check_wide`), each other screen a column of 480 in the middle. Each P4 number goes through `PANEL_WIDE(square, wide)`, so the Waveshare build keeps its pixels. A P4 preview: `cmake -DPANEL_BOARD_P4=ON` |
 | `firmware/led-client/` | the LED bar firmware, PlatformIO, ESP8266 or ESP32 |
 | `scripts/` | appliers, installer parts, flash and log tools |
 | `install.sh`, `uninstall.sh` | install by module (`modules.py`): `led`, `pegboard`, `power`, `cec`, `companion`, `system` |
@@ -146,7 +146,7 @@ Facts about LVGL that cost time:
 | One module | `python3.12 -m pytest -q tests/test_<name>.py` |
 | Full suite (about 3650 tests, 9 min) | `xvfb-run -a python3.12 -m pytest -q -p no:cacheprovider` |
 | Prose check, must report 0 | `python3 tools/ste-check.py --quiet` |
-| Screen checks | `cmake -S firmware/companion/preview -B <dir>`, then build and run `check_power check_idle check_navigation check_boot check_wol check_pages check_touch`, and `check_walk <seed> 1500` for the seeds 1 to 6 |
+| Screen checks | `cmake -S firmware/companion/preview -B <dir>`, then build and run `check_power check_idle check_navigation check_boot check_wol check_pages check_touch check_wide`, and `check_walk <seed> 1500` for the seeds 1 to 6. Run them from the root of the repository |
 | Random walk with AddressSanitizer | `tools/panel-walk.sh [first seed] [seeds] [operations]`: builds LVGL and `check_walk` with ASan and UBSan and walks each seed (20 seeds of 3000 operations take about 10 min). A seed that fails keeps its log |
 | Draw a screen to a file | `<dir>/panel_preview out.ppm <mode> [de]` (modes in `preview.c`) |
 | LED client parser | `./tests/firmware/run.sh` (needs g++) |

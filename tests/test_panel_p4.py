@@ -488,9 +488,9 @@ class ScreenTest(unittest.TestCase):
         source = os.path.join(where, "size.c")
         with open(source, "w") as handle:
             handle.write('#include <stdio.h>\n#include "panel_screen.h"\n'
-                         "int main(void){printf(\"%d %d %d %d\\n\","
+                         "int main(void){printf(\"%d %d %d %d %d\\n\","
                          "PANEL_SCREEN_W,PANEL_SCREEN_H,PANEL_COLUMN_X,"
-                         "PANEL_COLUMN_Y);return 0;}\n")
+                         "PANEL_COLUMN_Y,PANEL_WIDE(1,2));return 0;}\n")
         program = os.path.join(where, "size")
         built = subprocess.run([compiler(), "-Wall", "-Werror"] + list(flags)
                                + ["-I", SHARED, "-o", program, source],
@@ -500,11 +500,11 @@ class ScreenTest(unittest.TestCase):
                               check=True).stdout.split()
 
     def test_the_waveshare_build_draws_the_square(self):
-        self.assertEqual(self.size(), ["480", "480", "0", "0"])
+        self.assertEqual(self.size(), ["480", "480", "0", "0", "1"])
 
     def test_the_p4_build_draws_a_column_in_the_middle(self):
         self.assertEqual(self.size("-DPANEL_BOARD_P4"),
-                         ["1024", "600", "272", "60"])
+                         ["1024", "600", "272", "60", "2"])
 
     def test_the_p4_display_and_ui_have_one_size(self):
         board = no_comments(read(os.path.join(P4_MAIN, "p4_board.h")))

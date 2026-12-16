@@ -76,6 +76,13 @@ add_executable(check_pages check_pages.c ${PANEL_UI_SOURCES})
 target_include_directories(check_pages PRIVATE ../main)
 target_link_libraries(check_pages PRIVATE lvgl m)
 target_compile_options(check_pages PRIVATE -UNDEBUG)
+# check_wide holds the start screen of the Elecrow board, so its sources
+# are built for that screen. See check_wide.c.
+add_executable(check_wide check_wide.c ${PANEL_UI_SOURCES})
+target_include_directories(check_wide PRIVATE ../main)
+target_link_libraries(check_wide PRIVATE lvgl m)
+target_compile_definitions(check_wide PRIVATE PANEL_BOARD_P4)
+target_compile_options(check_wide PRIVATE -UNDEBUG)
 # check_touch walks every screen with the hit test of LVGL and holds the
 # size of the place that takes each tap. See check_touch.c.
 add_executable(check_touch check_touch.c ${PANEL_UI_SOURCES})
