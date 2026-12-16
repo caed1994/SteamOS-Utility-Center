@@ -26,11 +26,8 @@
 #include <string.h>
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "panel_boot.h"
 #include "panel_frames.h"
-#include "lvgl_profiler/p4_profile.h"
 #include "panel_screen.h"
 
 // The screen of ui.c is the screen of this panel. A build without
@@ -118,29 +115,6 @@ static void frame_wait_end(lv_event_t *e)
 {
     (void)e;
     panel_frames_wait_end(&panel_frames,esp_timer_get_time());
-}
-
-/* The hooks of the profiler of LVGL. See lvgl_profiler/p4_profile.h. */
-void p4_profile_begin(const char *tag)
-{
-    p4_profile_enter(xTaskGetCurrentTaskHandle(),tag,esp_timer_get_time());
-}
-void p4_profile_end(const char *tag)
-{
-    p4_profile_leave(xTaskGetCurrentTaskHandle(),tag,esp_timer_get_time());
-}
-#define PROFILE_EVERY_US (30*1000000LL)
-/* Each 30 s a line with where the time of the frames went since the line
- * before, and no line while no frame is drawn. */
-static void profile_report(void *arg)
-{
-    (void)arg;
-    static p4_profile_sums_t before;
-    p4_profile_sums_t now;
-    char line[256];
-    p4_profile_sums(&now);
-    if(p4_profile_line(&now,&before,line,sizeof line))ESP_LOGI("panel_profile","%s",line);
-    before=now;
 }
 
 static uint32_t lvgl_tick_ms(void)
@@ -347,10 +321,6 @@ lv_display_t *panel_display_start(void)
     lv_display_set_tile_cnt(screen,1);
     lvgl_port_unlock();
     panel_screen=screen;
-    const esp_timer_create_args_t profile={.callback=profile_report,.name="panel_profile"};
-    esp_timer_handle_t profile_timer=NULL;
-    if(esp_timer_create(&profile,&profile_timer)==ESP_OK)
-        esp_timer_start_periodic(profile_timer,PROFILE_EVERY_US);
     ESP_LOGI(tag,"MIPI-DSI: %dx%d, EK79007, %d MHz, 2 lanes of %d Mbit/s, "
              "byte swap %s, core=1",P4_LCD_H_RES,P4_LCD_V_RES,PANEL_DPI_MHZ,
              PANEL_LANE_MBPS,PANEL_SWAP_BYTES?"on":"off");

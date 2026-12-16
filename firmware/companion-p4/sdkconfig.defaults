@@ -67,23 +67,6 @@ CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=n
 # of build 9 put 15 ms of each frame of a swipe into the walk over the
 # objects. This costs 8 bytes for each object.
 CONFIG_LV_OBJ_STYLE_CACHE=y
-# The profiler of LVGL counts where the time of a frame goes, in the
-# health log (panel_profile). Only the refresh, the layout and the drawing:
-# the other parts call it too often. See main/lvgl_profiler/p4_profile.h.
-CONFIG_LV_USE_PROFILER=y
-CONFIG_LV_USE_PROFILER_BUILTIN=n
-CONFIG_LV_PROFILER_INCLUDE="p4_profile.h"
-CONFIG_LV_PROFILER_LAYOUT=y
-CONFIG_LV_PROFILER_REFR=y
-CONFIG_LV_PROFILER_DRAW=y
-CONFIG_LV_PROFILER_INDEV=n
-CONFIG_LV_PROFILER_DECODER=n
-CONFIG_LV_PROFILER_FONT=n
-CONFIG_LV_PROFILER_FS=n
-CONFIG_LV_PROFILER_STYLE=n
-CONFIG_LV_PROFILER_TIMER=n
-CONFIG_LV_PROFILER_CACHE=n
-CONFIG_LV_PROFILER_EVENT=n
 CONFIG_LV_FONT_MONTSERRAT_12=y
 CONFIG_LV_FONT_MONTSERRAT_16=y
 CONFIG_LV_FONT_MONTSERRAT_18=y
