@@ -257,6 +257,12 @@ class DisplayTest(unittest.TestCase):
         self.assertRegex(code, r"\.buff_dma\s*=\s*false\b")
         self.assertRegex(code, r"\.buff_spiram\s*=\s*true\b")
 
+    def test_lvgl_walks_the_objects_once_for_each_frame(self):
+        # With two tiles, the walk over the objects took 15 ms of each frame.
+        code = no_comments(read(os.path.join(P4_MAIN, "p4_display.c")))
+        self.assertRegex(code, r"\blv_display_set_tile_cnt\(\s*screen\s*,\s*1\s*\)\s*;")
+        self.assertNotRegex(code, r"\blv_display_set_tile_cnt\(\s*screen\s*,\s*[02-9]")
+
 
 class UpdateTest(unittest.TestCase):
     """The P4 panel asks the PC for the image of its board."""

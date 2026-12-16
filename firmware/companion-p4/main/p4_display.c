@@ -340,6 +340,11 @@ lv_display_t *panel_display_start(void)
     lv_display_add_event_cb(screen,frame_flushed,LV_EVENT_FLUSH_FINISH,NULL);
     lv_display_add_event_cb(screen,frame_wait_begin,LV_EVENT_FLUSH_WAIT_START,NULL);
     lv_display_add_event_cb(screen,frame_wait_end,LV_EVENT_FLUSH_WAIT_FINISH,NULL);
+    /* One tile for each frame. With a tile for each draw unit, LVGL walks
+     * the objects once for each tile, and the profile of build 9 put 15 ms
+     * of each frame of a swipe into that walk. Both draw units still take
+     * the draw tasks of the one tile. */
+    lv_display_set_tile_cnt(screen,1);
     lvgl_port_unlock();
     panel_screen=screen;
     const esp_timer_create_args_t profile={.callback=profile_report,.name="panel_profile"};
