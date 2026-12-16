@@ -213,6 +213,9 @@ class SettingsTest(unittest.TestCase):
         # panel_psram.h refuses a build with no XIP from PSRAM.
         self.assertEqual(self.settings()["CONFIG_SPIRAM_XIP_FROM_PSRAM"], "y")
 
+    # The settings of LVGL that this board sets in its own way.
+    OWN_LVGL = {"CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT": "2"}
+
     def test_each_lvgl_setting_of_the_waveshare_build_is_here(self):
         values = self.settings()
         shared = os.path.join(REPO, "firmware", "companion",
@@ -220,7 +223,14 @@ class SettingsTest(unittest.TestCase):
         for line in read(shared).splitlines():
             if line.startswith("CONFIG_LV_"):
                 key, value = line.split("=", 1)
-                self.assertEqual(values.get(key), value, key)
+                self.assertEqual(values.get(key), self.OWN_LVGL.get(key, value), key)
+
+    def test_the_frames_get_the_speed_of_the_memory(self):
+        # At 80 MHz and with one draw unit, a frame of a swipe took 52 ms.
+        values = self.settings()
+        self.assertEqual(values.get("CONFIG_SPIRAM_SPEED_200M"), "y")
+        self.assertNotIn("CONFIG_SPIRAM_SPEED_80M", values)
+        self.assertEqual(values.get("CONFIG_CACHE_L2_CACHE_256KB"), "y")
 
 
 class DisplayTest(unittest.TestCase):

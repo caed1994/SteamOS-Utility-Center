@@ -15,9 +15,14 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../companion/partitions.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
-# 32 MB PSRAM. The speed of the examples of Elecrow for this board.
+# 32 MB PSRAM at 200 MHz, the default of ESP-IDF 5.5 for the P4. At the
+# 80 MHz of the examples of Elecrow, build 4 drew a frame of a swipe in
+# 52 ms on average (16 fps).
 CONFIG_SPIRAM=y
-CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_SPEED_200M=y
+# A larger cache in front of the PSRAM. It takes 128 KB of the internal
+# memory, and build 4 had 379 KB of it free at the least.
+CONFIG_CACHE_L2_CACHE_256KB=y
 # Code and constants run from PSRAM, so a write to flash leaves the cache
 # on. Task stacks in PSRAM need that: see ../companion/main/panel_psram.h.
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
@@ -53,7 +58,8 @@ CONFIG_LV_USE_CLIB_STRING=y
 CONFIG_LV_USE_CLIB_SPRINTF=y
 CONFIG_LV_DEF_REFR_PERIOD=15
 CONFIG_LV_OS_FREERTOS=y
-CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1
+# LVGL draws on both cores of the P4. The Waveshare build keeps one.
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
 CONFIG_LV_DRAW_THREAD_PRIO=4
 CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=n
 CONFIG_LV_FONT_MONTSERRAT_12=y

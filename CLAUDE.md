@@ -114,6 +114,7 @@ PC for its status over Wi-Fi and has no cable to the PC in normal use.
 | Alarm clock | one alarm on the clock page (`panel_alarm.c`, NVS key `alarm`): weekdays or one time, snooze 5 min, rings 5 min. Both keys snooze, Off by touch only. The cover shows the next ring |
 | Settings | NVS namespace `panel`: Wi-Fi, server, token, page order, theme, accent, language and more |
 | Update | the PC offers `firmware/companion/prebuilt/` through `/v1/firmware`; two slots, boot on trial. The P4 sends `X-Panel-Board: elecrow-p4` and gets `firmware/companion-p4/prebuilt/`; its offer names the board under the signature. No header is the Waveshare board, with the old offer |
+| P4 frames | Elecrow board, build 4: PSRAM 80 MHz, L2 cache 128 KB, one LVGL draw unit. Swipes 16 fps; interval 63/95/99 ms, draw 52/87/94 ms, lead 9/21/92 ms (mean/95 %/most); free internal memory 422 KB, at the least 379 KB (photo of the panel page). PSRAM 200 MHz, L2 cache 256 KB and two draw units (`sdkconfig.defaults` of the P4): not measured yet |
 
 Code layout of the firmware:
 
