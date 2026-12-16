@@ -17,4 +17,9 @@ else()
     set(PROJECT_VER "0-local")
 endif()
 
+# LVGL includes the header of the profiler of this board by its name
+# (CONFIG_LV_PROFILER_INCLUDE), so each component must find it. See
+# main/lvgl_profiler/p4_profile.h.
+idf_build_set_property(COMPILE_OPTIONS "-I${CMAKE_CURRENT_LIST_DIR}/main/lvgl_profiler" APPEND)
+
 project(steamos_companion)

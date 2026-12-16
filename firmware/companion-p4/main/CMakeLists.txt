@@ -18,7 +18,7 @@ list(TRANSFORM logic PREPEND "${shared}/")
 
 idf_component_register(SRCS ${logic} "p4_board.c" "p4_display.c" "p4_power.c"
                             "p4_battery.c" "p4_motion.c" "p4_rtc.c"
-                            "p4_clock.c" "p4_sound.c"
+                            "p4_clock.c" "p4_sound.c" "p4_profile.c"
     INCLUDE_DIRS "include" "${shared}"
     REQUIRES mbedtls app_update esp_driver_ledc esp_driver_i2c esp_driver_gpio
              esp_wifi esp_event esp_netif esp_http_client esp_http_server
