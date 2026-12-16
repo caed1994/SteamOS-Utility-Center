@@ -13,6 +13,16 @@
 // And on the page of the panel, in English and German: the frames in
 // movement with the wait for a buffer, which the square screen has no room
 // for, on the first screen of the page.
+//
+// And on the settings, the controllers, the PC and the panel, the pages
+// over the start screen:
+//
+// - their cards in two columns in the middle of the screen, a gap apart,
+//   both columns from the same height and each with a gap between cards;
+// - Back as far out from the cards as on the square screen, and the
+//   button on the right of the head of the settings as far from its edge;
+// - the line under the head from one edge to the other;
+// - the controllers and the PC on the screen, with no scroll.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +38,11 @@
 
 #define GAP 12
 #define STEP 472
+/* The cards of a page over the start screen, and where its two columns
+ * start. */
+#define CARD_W 440
+#define SIDE_LEFT ((PANEL_SCREEN_W-2*CARD_W-GAP)/2)
+#define SIDE_RIGHT (SIDE_LEFT+CARD_W+GAP)
 
 static lv_obj_t *find_band(lv_obj_t *root)
 {
@@ -106,6 +121,58 @@ static bool fits(lv_obj_t *o)
     lv_text_get_size(&size,lv_label_get_text(o),lv_obj_get_style_text_font(o,0),0,0,
                      LV_COORD_MAX,LV_TEXT_FLAG_NONE);
     return size.x<=lv_obj_get_width(o);
+}
+/* The cards that show on a page, in the page and in its columns of flex. */
+typedef struct { lv_area_t at[24]; int count; } cards_t;
+static void cards_in(lv_obj_t *o,cards_t *cards)
+{
+    for(unsigned i=0;i<lv_obj_get_child_count(o);i++){
+        lv_obj_t *child=lv_obj_get_child(o,i);
+        if(lv_obj_has_flag(child,LV_OBJ_FLAG_HIDDEN))continue;
+        if(lv_obj_get_style_layout(child,0)==LV_LAYOUT_FLEX){cards_in(child,cards);continue;}
+        if(lv_obj_get_class(child)!=&lv_obj_class||lv_obj_get_width(child)!=CARD_W)continue;
+        assert(cards->count<(int)(sizeof cards->at/sizeof *cards->at));
+        cards->at[cards->count++]=area(child);
+    }
+}
+/* A page over the start screen, opened over a new start screen. See the
+ * head of this file. Gives the count of its cards. */
+static int check_side(void (*open)(void),const panel_state_t *state,bool on_screen_only)
+{
+    panel_settings_t settings={.brightness=70,.sound_volume=30};
+    panel_ui_create(NULL,NULL,NULL,&settings);
+    panel_ui_update(state);
+    open();
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *page=lv_obj_get_child(lv_screen_active(),-1);
+    cards_t cards={.count=0};
+    cards_in(page,&cards);
+    int32_t top[2]={INT32_MAX,INT32_MAX},low=INT32_MIN;
+    for(int i=0;i<cards.count;i++){
+        lv_area_t a=cards.at[i];
+        assert(a.x1==SIDE_LEFT||a.x1==SIDE_RIGHT);
+        int side=a.x1==SIDE_RIGHT;
+        if(a.y1<top[side])top[side]=a.y1;
+        if(a.y2>low)low=a.y2;
+        for(int j=0;j<i;j++){
+            lv_area_t b=cards.at[j];
+            if(b.x1!=a.x1)continue;
+            assert(a.y1>b.y2+GAP||b.y1>a.y2+GAP);
+        }
+    }
+    assert(top[0]!=INT32_MAX&&top[0]==top[1]&&top[0]>62);
+    if(on_screen_only)assert(low<PANEL_SCREEN_H);
+    lv_area_t back=area(lv_obj_get_parent(label(page,panel_text(TXT_BACK))));
+    assert(back.x1+8==SIDE_LEFT);
+    lv_obj_t *language=label(page,panel_language_name(PANEL_GERMAN));
+    if(language)assert(PANEL_SCREEN_W-1-area(lv_obj_get_parent(language)).x2==back.x1);
+    bool line=false;
+    for(unsigned i=0;i<lv_obj_get_child_count(page);i++){
+        lv_area_t a=area(lv_obj_get_child(page,i));
+        if(a.y1==62&&a.y2==62)line=a.x1==0&&a.x2==PANEL_SCREEN_W-1;
+    }
+    assert(line);
+    return cards.count;
 }
 static void flush(lv_display_t *display,const lv_area_t *a,uint8_t *data){(void)a;(void)data;lv_display_flush_ready(display);}
 static uint8_t pixels[PANEL_SCREEN_W*PANEL_SCREEN_H*4];
@@ -202,8 +269,17 @@ int main(void)
         lv_area_t whole=area(card);
         assert(whole.y2<PANEL_SCREEN_H);
     }
+    /* The pages over the start screen, with four controllers. */
+    static const panel_pad_t pads[]={{"Steam Controller 1",93,false},{"PlayStation Controller",100,true},
+                                     {"Steam Controller 2",8,false},{"8BitDo Ultimate 2C",-1,false}};
+    memcpy(state.pads,pads,sizeof pads);
+    state.pad_count=4;
+    assert(check_side(panel_ui_settings_open,&state,false)==6);
+    assert(check_side(panel_ui_pads_open,&state,true)==4);
+    assert(check_side(panel_ui_pc_open,&state,true)==3);
+    assert(check_side(panel_ui_self_open,&state,false)>=6);
     printf("OK: %d places of the band, two pages each, one gap of %d between each two cards, "
-           "the time clear of the head, and the wait for a buffer on the page of the panel.\n",
-           checked,GAP);
+           "the time clear of the head, the wait for a buffer on the page of the panel, and "
+           "the pages over the start screen in two columns.\n",checked,GAP);
     return 0;
 }

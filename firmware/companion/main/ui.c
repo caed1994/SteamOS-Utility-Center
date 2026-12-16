@@ -176,7 +176,10 @@ static lv_obj_t *settings_screen, *sound_value, *sound_status;
 /* The cards of the page: four of them between the line under the title
  * and the bottom edge. */
 #define PAD_CARD_TOP 78
-#define PAD_CARD_STEP 96
+/* The square screen holds the cards one under the other, the wide screen
+ * two in a row, with the gap between cards each way. */
+#define PAD_CARD_STEP PANEL_WIDE(96,86+CARD_GAP)
+#define PAD_COLUMNS PANEL_WIDE(1,2)
 #define PAD_CARD_HEIGHT 86
 #define PAD_BAR_LEFT 56
 #define PAD_NAME_WIDTH 250
@@ -451,13 +454,18 @@ static lv_obj_t *panel(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,b
     return o;
 }
 /* A page over the start screen: the settings, the order, the controllers,
- * the PC and the panel. Each is made for a column of 480, which stands in
- * the middle of a wider screen and goes from its top to its bottom. */
-static lv_obj_t *page_screen(void)
+ * the PC and the panel. Each is made for a column of 480. The wide screen
+ * puts the column in its middle, or two columns side by side, a card and
+ * one gap between cards apart: give SIDE_STEP for two. The cards of the
+ * second column stand SIDE_STEP to the right of those of the first. */
+#define SIDE_STEP PANEL_WIDE(0,440+CARD_GAP)
+static lv_obj_t *page_screen(int step)
 {
     lv_obj_t *o=panel(lv_screen_active(),0,0,PANEL_SCREEN_W,PANEL_SCREEN_H,BG,false);
 #ifdef PANEL_BOARD_P4
-    lv_obj_set_style_pad_hor(o,PANEL_COLUMN_X,0);
+    lv_obj_set_style_pad_hor(o,(PANEL_SCREEN_W-PANEL_COLUMN-step)/2,0);
+#else
+    (void)step;
 #endif
     return o;
 }
@@ -474,6 +482,9 @@ static lv_obj_t *square_layer(void)
     return o;
 }
 static void line(lv_obj_t *parent,int x,int y,int w,int h){lv_obj_t *o=panel(parent,x,y,w,h,EDGE,false);lv_obj_remove_flag(o,LV_OBJ_FLAG_CLICKABLE);}
+/* The line under the head of a page, from one edge of the screen to the
+ * other. */
+static void head_line(lv_obj_t *screen){line(screen,-lv_obj_get_style_pad_left(screen,0),62,PANEL_SCREEN_W,1);}
 static lv_obj_t *icon(lv_obj_t *parent,const lv_image_dsc_t *source,int x,int y,uint32_t color)
 {
     lv_obj_t *o=lv_image_create(parent);lv_image_set_src(o,source);lv_obj_set_pos(o,x,y);
@@ -896,11 +907,11 @@ bool panel_ui_home(void)
 void panel_ui_arrange_open(void)
 {
     if(arrange_screen||!settings_screen)return;
-    arrange_screen=page_screen();
+    arrange_screen=page_screen(0);
     slide_ready(arrange_screen);
     button(arrange_screen,panel_text(TXT_BACK),12,8,112,44,arrange_close,0);
     text_at(arrange_screen,panel_text(TXT_PAGES_TITLE),136,20,320,&panel_font_20,TEXT);
-    line(arrange_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
+    head_line(arrange_screen);
     for(int place=0;place<PANEL_PAGES;place++){
         lv_obj_t *row=panel(arrange_screen,20,ARRANGE_TOP+place*ARRANGE_STEP,440,ARRANGE_HEIGHT,CARD,true);
         lv_obj_remove_flag(row,LV_OBJ_FLAG_CLICKABLE);
@@ -936,15 +947,15 @@ void panel_ui_settings_open(void)
 {
     if(settings_screen)return;
     last_state_valid=false;
-    settings_screen=page_screen();
+    settings_screen=page_screen(SIDE_STEP);
     slide_ready(settings_screen);
     button(settings_screen,panel_text(TXT_BACK),12,8,112,44,settings_close,0);
     text_at(settings_screen,panel_text(TXT_SETTINGS_TITLE),136,20,200,&panel_font_20,TEXT);
     // The name of the other language, written in that language. Somebody
     // who cannot read the one on the screen still finds their own.
     button(settings_screen,panel_language_name(panel_text_language()==PANEL_ENGLISH?PANEL_GERMAN:PANEL_ENGLISH),
-           344,8,124,44,language_clicked,0);
-    line(settings_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
+           344+SIDE_STEP,8,124,44,language_clicked,0);
+    head_line(settings_screen);
     /* There is more here than a screen holds, so it scrolls. The band on
      * the main screen scrolls as well, so this is not a new thing to
      * learn. A slider takes the drag that lands on it, which is what
@@ -1017,7 +1028,9 @@ void panel_ui_settings_open(void)
         lv_obj_set_style_outline_pad(b,2,0);
         lv_obj_set_style_outline_color(b,lv_color_hex(TEXT),0);
     }
-    lv_obj_t *sound=panel(settings_screen,20,622,440,216,CARD,true);
+    /* The wide screen holds the display and its colours on the left, and
+     * the sound and the three ways to other screens on the right. */
+    lv_obj_t *sound=panel(settings_screen,20+SIDE_STEP,PANEL_WIDE(622,78),440,216,CARD,true);
     icon(sound,&icon_volume_2,12,12,MUTED);
     text_at(sound,panel_text(TXT_TONES),70,16,240,&panel_font_18,TEXT);
     text_at(sound,panel_text(TXT_TONES_WHAT),70,44,340,&panel_font_12,MUTED);
@@ -1037,21 +1050,21 @@ void panel_ui_settings_open(void)
      * question as before, and the setup screen that follows closes this
      * one: see settings_forget in panel_ui_update. */
     /* The order of the pages, on a screen of its own. */
-    lv_obj_t *pages=panel(settings_screen,20,852,440,84,CARD,true);
+    lv_obj_t *pages=panel(settings_screen,20+SIDE_STEP,PANEL_WIDE(852,308),440,84,CARD,true);
     text_at(pages,panel_text(TXT_PAGES),20,16,240,&panel_font_18,TEXT);
     text_at(pages,panel_text(TXT_PAGES_WHAT),20,44,248,&panel_font_12,MUTED);
     button(pages,panel_text(TXT_PAGES_ARRANGE),276,20,144,44,arrange_clicked,0);
-    lv_obj_t *link=panel(settings_screen,20,950,440,84,CARD,true);
+    lv_obj_t *link=panel(settings_screen,20+SIDE_STEP,PANEL_WIDE(950,406),440,84,CARD,true);
     text_at(link,panel_text(TXT_CONNECTION),20,16,240,&panel_font_18,TEXT);
     text_at(link,panel_text(TXT_SETUP_WHAT),20,44,240,&panel_font_12,MUTED);
     button(link,panel_text(TXT_SETUP),276,20,144,44,clicked,PANEL_SETUP);
     /* A new secret from the PC, with no setup: the network stays, and the
      * secret of the panel stays until the PC gives the new one. */
-    lv_obj_t *pairing=panel(settings_screen,20,1048,440,84,CARD,true);
+    lv_obj_t *pairing=panel(settings_screen,20+SIDE_STEP,PANEL_WIDE(1048,504),440,84,CARD,true);
     text_at(pairing,panel_text(TXT_PAIR),20,16,240,&panel_font_18,TEXT);
     text_at(pairing,panel_text(TXT_PAIR_WHAT),20,44,248,&panel_font_12,MUTED);
     button(pairing,panel_text(TXT_PAIR_START),276,20,144,44,clicked,PANEL_PAIR);
-    text_at(settings_screen,panel_text(TXT_AUTOSAVE),22,1146,440,&panel_font_12,MUTED);
+    text_at(settings_screen,panel_text(TXT_AUTOSAVE),22+SIDE_STEP,PANEL_WIDE(1146,602),440,&panel_font_12,MUTED);
     slide_in(settings_screen);
 }
 static void settings_clicked(lv_event_t *e){(void)e;feedback();panel_ui_settings_open();}
@@ -1185,15 +1198,16 @@ static void pads_close(lv_event_t *e){(void)e;feedback();pads_forget();}
 void panel_ui_pads_open(void)
 {
     if(pads_screen||pc_screen||self_screen||settings_screen||setup_screen)return;
-    pads_screen=page_screen();
+    pads_screen=page_screen(SIDE_STEP);
     slide_ready(pads_screen);
     button(pads_screen,panel_text(TXT_BACK),12,8,112,44,pads_close,0);
     text_at(pads_screen,panel_text(TXT_CONTROLLERS),136,20,200,&panel_font_20,TEXT);
-    line(pads_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
-    pads_none=text_at(pads_screen,"",20,220,440,&panel_font_18,MUTED);
+    head_line(pads_screen);
+    pads_none=text_at(pads_screen,"",20,220,440+SIDE_STEP,&panel_font_18,MUTED);
     center_text(pads_none);
     for(int i=0;i<PANEL_PADS;i++){
-        lv_obj_t *card=panel(pads_screen,20,PAD_CARD_TOP+i*PAD_CARD_STEP,440,PAD_CARD_HEIGHT,CARD,true);
+        lv_obj_t *card=panel(pads_screen,20+i%PAD_COLUMNS*SIDE_STEP,PAD_CARD_TOP+i/PAD_COLUMNS*PAD_CARD_STEP,
+                             440,PAD_CARD_HEIGHT,CARD,true);
         lv_obj_remove_flag(card,LV_OBJ_FLAG_CLICKABLE);
         pad_cards[i]=card;
         icon(card,&icon_gamepad_2,16,16,MUTED);
@@ -1313,25 +1327,28 @@ static void pc_close(lv_event_t *e){(void)e;feedback();pc_forget();}
 void panel_ui_pc_open(void)
 {
     if(pc_screen||pads_screen||self_screen||settings_screen||setup_screen)return;
-    pc_screen=page_screen();
+    pc_screen=page_screen(SIDE_STEP);
     slide_ready(pc_screen);
     button(pc_screen,panel_text(TXT_BACK),12,8,112,44,pc_close,0);
     text_at(pc_screen,panel_text(TXT_PC_DETAILS),136,20,320,&panel_font_20,TEXT);
-    line(pc_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
+    head_line(pc_screen);
     /* More than a screen holds, so it scrolls up and down, the way the
      * settings do. */
     lv_obj_add_flag(pc_screen,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(pc_screen,LV_DIR_VER);
     lv_obj_set_scrollbar_mode(pc_screen,LV_SCROLLBAR_MODE_AUTO);
     lv_obj_set_style_pad_bottom(pc_screen,20,0);
-    pc_none=text_at(pc_screen,panel_text(TXT_PC_OFFLINE),20,220,440,&panel_font_18,MUTED);
+    pc_none=text_at(pc_screen,panel_text(TXT_PC_OFFLINE),20,220,440+SIDE_STEP,&panel_font_18,MUTED);
     center_text(pc_none);
-    int top=PC_CARD_TOP;
+    /* The wide screen holds the system on the left, and the hardware with
+     * the network under it on the right. */
+    int top[2]={PC_CARD_TOP,PC_CARD_TOP};
     for(int g=0;g<PC_GROUPS;g++){
+        int side=PANEL_WIDE(0,g>0);
         int rows=0;
         for(int r=0;r<PC_ROWS;r++)if(pc_rows[r].group==g)rows++;
         int height=PC_TITLE_ROOM+rows*PC_ROW_STEP+PC_CARD_END;
-        lv_obj_t *card=panel(pc_screen,20,top,440,height,CARD,true);
+        lv_obj_t *card=panel(pc_screen,20+side*SIDE_STEP,top[side],440,height,CARD,true);
         lv_obj_remove_flag(card,LV_OBJ_FLAG_CLICKABLE);
         pc_cards[g]=card;
         text_at(card,panel_text(pc_titles[g]),18,14,300,&panel_font_12,MUTED);
@@ -1348,7 +1365,7 @@ void panel_ui_pc_open(void)
             lv_obj_set_style_text_align(pc_values[r],LV_TEXT_ALIGN_RIGHT,0);
             y+=PC_ROW_STEP;
         }
-        top+=height+PC_CARD_GAP;
+        top[side]+=height+PC_CARD_GAP;
     }
     if(last_state_valid)pc_show(&last_state);
     slide_in(pc_screen);
@@ -1860,27 +1877,40 @@ static lv_obj_t *self_card(lv_obj_t *column,panel_text_id_t title,const int *row
     }
     return card;
 }
-void panel_ui_self_open(void)
+/* A column of cards of the page, which grows with its cards. */
+static lv_obj_t *self_column(int x)
 {
-    if(self_screen||pc_screen||pads_screen||settings_screen||setup_screen||sensor_layer||look_layer
-       ||profile_layer||alarm_clock_layer)return;
-    self_screen=page_screen();
-    slide_ready(self_screen);
-    button(self_screen,panel_text(TXT_BACK),12,8,112,44,self_close,0);
-    text_at(self_screen,panel_text(TXT_SELF_TITLE),136,20,320,&panel_font_20,TEXT);
-    line(self_screen,-PANEL_COLUMN_X,62,PANEL_SCREEN_W,1);
-    lv_obj_add_flag(self_screen,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(self_screen,LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(self_screen,LV_SCROLLBAR_MODE_AUTO);
-    lv_obj_set_style_pad_bottom(self_screen,20,0);
     lv_obj_t *column=lv_obj_create(self_screen);
     lv_obj_remove_style_all(column);
-    lv_obj_set_pos(column,20,PC_CARD_TOP);
+    lv_obj_set_pos(column,x,PC_CARD_TOP);
     lv_obj_set_size(column,440,LV_SIZE_CONTENT);
     lv_obj_remove_flag(column,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(column,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(column,LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(column,PC_CARD_GAP,0);
+    return column;
+}
+void panel_ui_self_open(void)
+{
+    if(self_screen||pc_screen||pads_screen||settings_screen||setup_screen||sensor_layer||look_layer
+       ||profile_layer||alarm_clock_layer)return;
+    self_screen=page_screen(SIDE_STEP);
+    slide_ready(self_screen);
+    button(self_screen,panel_text(TXT_BACK),12,8,112,44,self_close,0);
+    text_at(self_screen,panel_text(TXT_SELF_TITLE),136,20,320,&panel_font_20,TEXT);
+    head_line(self_screen);
+    lv_obj_add_flag(self_screen,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(self_screen,LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(self_screen,LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_pad_bottom(self_screen,20,0);
+    /* The wide screen holds the firmware and how the screen answers on the
+     * left, and the network and the power on the right. */
+    lv_obj_t *column=self_column(20);
+#ifdef PANEL_BOARD_P4
+    lv_obj_t *right=self_column(20+SIDE_STEP);
+#else
+    lv_obj_t *right=column;
+#endif
     static const int firmware[]={SELF_VERSION,SELF_UPTIME,SELF_MEMORY};
     static const panel_text_id_t firmware_names[]={TXT_SELF_VERSION,TXT_PC_UPTIME,TXT_SELF_MEMORY};
     self_card(column,TXT_SELF_FIRMWARE,firmware,3,firmware_names);
@@ -1929,17 +1959,17 @@ void panel_ui_self_open(void)
     lv_obj_set_height(touch_card,note_top+2*lv_font_get_line_height(&panel_font_12)+PC_CARD_END+4);
     static const int network[]={SELF_WIFI,SELF_SIGNAL,SELF_IP,SELF_MAC,SELF_SERVER};
     static const panel_text_id_t network_names[]={TXT_WIRELESS,TXT_SELF_SIGNAL,TXT_PC_IP,TXT_PC_MAC,TXT_SELF_SERVER};
-    self_card(column,TXT_PC_NETWORK,network,5,network_names);
+    self_card(right,TXT_PC_NETWORK,network,5,network_names);
     static const int power[]={SELF_CHARGE,SELF_SUPPLY,SELF_VBAT,SELF_PHASE,
                               SELF_VBUS,SELF_VSYS,SELF_DIE,SELF_HELD};
     static const panel_text_id_t power_names[]={TXT_SELF_CHARGE,TXT_SELF_SUPPLY,
         TXT_SELF_VBAT,TXT_SELF_PHASE,TXT_SELF_VBUS,TXT_SELF_VSYS,TXT_SELF_DIE,TXT_SELF_HELD};
-    self_card(column,TXT_SELF_POWER,power,8,power_names);
+    self_card(right,TXT_SELF_POWER,power,8,power_names);
     /* What the charger is set to: the current and the voltage it charges
      * at, and the most it takes from the cable. */
     static const int charger[]={SELF_CHARGE_MA,SELF_CHARGE_MV,SELF_INPUT_MA};
     static const panel_text_id_t charger_names[]={TXT_SELF_CHARGE_MA,TXT_SELF_CHARGE_MV,TXT_SELF_INPUT_MA};
-    self_card(column,TXT_SELF_CHARGER,charger,3,charger_names);
+    self_card(right,TXT_SELF_CHARGER,charger,3,charger_names);
     /* What the page shows stays as it was while it is open: its own frames,
      * its scroll among them, are not the movement it reports. */
     panel_frames_hold(&panel_frames,true);
