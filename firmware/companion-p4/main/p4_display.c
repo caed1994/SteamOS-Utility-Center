@@ -87,9 +87,6 @@ static void lvgl_log(lv_log_level_t level,const char *text)
 }
 
 #define PANEL_LVGL_STACK (16 * 1024)
-/* The rows of each of the two draw buffers: 60 KB each in internal
- * memory. */
-#define PANEL_DRAW_ROWS 30
 
 size_t panel_display_stack_bytes(void){return PANEL_LVGL_STACK;}
 
@@ -270,22 +267,19 @@ lv_display_t *panel_display_start(void)
     panel_frames_period(&panel_frames,
                         (int64_t)PANEL_FRAME_CLOCKS*1000000/(PANEL_DPI_MHZ*1000000LL));
 
-    /* LVGL draws into two stripes of its own, and each flush copies the
-     * stripe into the frame buffer of the panel with the 2D-DMA, while
-     * LVGL draws the next one. The byte swap happens on that copy, so it
-     * needs buffers of LVGL and not the frame buffer itself. The stripes
-     * are in internal memory, because memory with DMA is internal on this
-     * chip: LVGL reads and writes each pixel of a frame more than once, and
-     * a buffer of a whole screen in PSRAM is larger than the cache. */
+    /* LVGL draws into two buffers of its own in PSRAM, and each flush
+     * copies the area into the frame buffer of the panel with the 2D-DMA.
+     * The byte swap happens on that copy, so it needs buffers of LVGL and
+     * not the frame buffer itself. See tests/test_panel_p4.py for the size. */
     const lvgl_port_display_cfg_t display={
         .io_handle=io,
         .panel_handle=panel,
         .control_handle=panel,
-        .buffer_size=P4_LCD_H_RES*PANEL_DRAW_ROWS,
+        .buffer_size=P4_LCD_H_RES*P4_LCD_V_RES,
         .double_buffer=true,
         .hres=P4_LCD_H_RES,.vres=P4_LCD_V_RES,
         .color_format=LV_COLOR_FORMAT_RGB565,
-        .flags={.buff_dma=true,.buff_spiram=false,.sw_rotate=false,
+        .flags={.buff_dma=false,.buff_spiram=true,.sw_rotate=false,
                 .swap_bytes=PANEL_SWAP_BYTES},
     };
     const lvgl_port_display_dsi_cfg_t dsi={.flags={.avoid_tearing=false}};

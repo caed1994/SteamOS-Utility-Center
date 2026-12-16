@@ -242,20 +242,16 @@ class DisplayTest(unittest.TestCase):
         self.assertRegex(code, r"#define\s+PANEL_SWAP_BYTES\s+false\b")
         self.assertRegex(code, r"\.swap_bytes\s*=\s*PANEL_SWAP_BYTES\b")
 
-    def test_lvgl_draws_into_stripes_of_internal_memory(self):
-        # Build 6 drew into two buffers of a whole screen in PSRAM. A frame
-        # of a swipe took 23 ms to draw, and the wait for the copy was 0 ms.
+    def test_lvgl_draws_a_whole_screen_in_psram(self):
+        # Build 7 drew into two stripes of 30 rows in internal memory. A
+        # frame of a swipe took 24/32/34 ms against 23/29/30 ms, the stripes
+        # took 120 KB of internal memory, and the owner saw parts of the
+        # frame before during a swipe.
         code = no_comments(read(os.path.join(P4_MAIN, "p4_display.c")))
-        rows = int(re.search(r"#define\s+PANEL_DRAW_ROWS\s+(\d+)\b", code).group(1))
-        # Two stripes of RGB565 in 128 KB or less: the least free internal
-        # memory of build 6 was 247 KB.
-        self.assertLessEqual(2 * 1024 * rows * 2, 128 * 1024)
-        self.assertGreaterEqual(rows, 16)
-        self.assertRegex(code, r"\.buffer_size\s*=\s*P4_LCD_H_RES\s*\*\s*PANEL_DRAW_ROWS\s*,")
+        self.assertRegex(code, r"\.buffer_size\s*=\s*P4_LCD_H_RES\s*\*\s*P4_LCD_V_RES\s*,")
         self.assertRegex(code, r"\.double_buffer\s*=\s*true\b")
-        # Memory with DMA is internal memory on the P4.
-        self.assertRegex(code, r"\.buff_dma\s*=\s*true\b")
-        self.assertRegex(code, r"\.buff_spiram\s*=\s*false\b")
+        self.assertRegex(code, r"\.buff_dma\s*=\s*false\b")
+        self.assertRegex(code, r"\.buff_spiram\s*=\s*true\b")
 
 
 class UpdateTest(unittest.TestCase):
