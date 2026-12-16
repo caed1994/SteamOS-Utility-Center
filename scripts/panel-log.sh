@@ -6,6 +6,9 @@
 #
 #   ./scripts/panel-log.sh /dev/ttyACM0 [seconds]
 #
+# The Waveshare board is /dev/ttyACM0. The Elecrow board speaks through a
+# CH340, so it is /dev/ttyUSB0.
+#
 # No ESP-IDF and no toolchain, which is the point. `idf.py monitor` is the
 # usual way to read this, and it needs the whole build environment that this
 # project deliberately keeps off the machine. stty sets the speed and cat
@@ -31,7 +34,8 @@ die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 
 [[ -n "$PORT" ]] || die "usage: panel-log.sh <port> [seconds]"
-[[ -e "$PORT" ]] || die "$PORT is not there. Use a data cable, not a charging one."
+[[ -e "$PORT" ]] || die "$PORT is not there. The Waveshare board is /dev/ttyACM0, the Elecrow board /dev/ttyUSB0.
+Use a data cable, not a charging one."
 [[ "$WINDOW" =~ ^[0-9]+$ ]] || die "the number of seconds has to be a number"
 
 if [[ ! -r "$PORT" ]]; then

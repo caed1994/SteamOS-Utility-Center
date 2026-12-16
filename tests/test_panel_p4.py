@@ -636,6 +636,20 @@ class WorkflowTest(unittest.TestCase):
         self.assertLess(wait, text.index("git push"))
 
 
+class LogPortTest(unittest.TestCase):
+    """scripts/panel-log.sh names the port of each board when the port
+    is not there. The owner asked the Elecrow board on /dev/ttyACM0, the
+    port of the Waveshare board."""
+
+    def test_a_missing_port_names_the_port_of_each_board(self):
+        script = os.path.join(REPO, "scripts", "panel-log.sh")
+        done = subprocess.run(["bash", script, "/dev/panel-port-that-is-not-there", "1"],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("The Waveshare board is /dev/ttyACM0, the Elecrow board /dev/ttyUSB0.",
+                      done.stderr)
+
+
 class FlashBoardTest(unittest.TestCase):
     """scripts/flash-companion.sh finds the board from the USB id.
 
