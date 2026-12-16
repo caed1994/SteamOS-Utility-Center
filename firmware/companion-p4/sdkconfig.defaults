@@ -62,6 +62,11 @@ CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
 CONFIG_LV_DRAW_THREAD_PRIO=4
 CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=n
+# Each object keeps a mask of the style properties that it sets, so a
+# look-up skips the styles of an object with no such property. The profile
+# of build 9 put 15 ms of each frame of a swipe into the walk over the
+# objects. This costs 8 bytes for each object.
+CONFIG_LV_OBJ_STYLE_CACHE=y
 # The profiler of LVGL counts where the time of a frame goes, in the
 # health log (panel_profile). Only the refresh, the layout and the drawing:
 # the other parts call it too often. See main/lvgl_profiler/p4_profile.h.

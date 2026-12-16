@@ -232,6 +232,10 @@ class SettingsTest(unittest.TestCase):
         self.assertNotIn("CONFIG_SPIRAM_SPEED_80M", values)
         self.assertEqual(values.get("CONFIG_CACHE_L2_CACHE_256KB"), "y")
 
+    def test_each_object_keeps_the_mask_of_its_styles(self):
+        # The walk over the objects took 15 ms of each frame of a swipe.
+        self.assertEqual(self.settings().get("CONFIG_LV_OBJ_STYLE_CACHE"), "y")
+
 
 class DisplayTest(unittest.TestCase):
     """Facts of the display that the board showed."""
