@@ -106,6 +106,16 @@ static void frame_flushed(lv_event_t *e)
     if(panel_boot_playing())panel_frames_break(&panel_frames);
     else panel_frames_shown(&panel_frames,esp_timer_get_time());
 }
+static void frame_wait_begin(lv_event_t *e)
+{
+    (void)e;
+    panel_frames_wait_begin(&panel_frames,esp_timer_get_time());
+}
+static void frame_wait_end(lv_event_t *e)
+{
+    (void)e;
+    panel_frames_wait_end(&panel_frames,esp_timer_get_time());
+}
 
 static uint32_t lvgl_tick_ms(void)
 {
@@ -302,6 +312,8 @@ lv_display_t *panel_display_start(void)
     lv_display_add_event_cb(screen,frame_begun,LV_EVENT_REFR_START,NULL);
     lv_display_add_event_cb(screen,frame_flush,LV_EVENT_FLUSH_START,NULL);
     lv_display_add_event_cb(screen,frame_flushed,LV_EVENT_FLUSH_FINISH,NULL);
+    lv_display_add_event_cb(screen,frame_wait_begin,LV_EVENT_FLUSH_WAIT_START,NULL);
+    lv_display_add_event_cb(screen,frame_wait_end,LV_EVENT_FLUSH_WAIT_FINISH,NULL);
     lvgl_port_unlock();
     panel_screen=screen;
     ESP_LOGI(tag,"MIPI-DSI: %dx%d, EK79007, %d MHz, 2 lanes of %d Mbit/s, "

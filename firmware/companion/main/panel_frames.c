@@ -18,6 +18,7 @@ void panel_frames_reset(panel_frames_t *frames)
 void panel_frames_break(panel_frames_t *frames)
 {
     frames->begun_us = frames->drawn_us = frames->shown_us = 0;
+    frames->waited_us = frames->wait_from_us = 0;
 }
 
 void panel_frames_hold(panel_frames_t *frames, bool hold)
@@ -38,6 +39,7 @@ void panel_frames_begin(panel_frames_t *frames, int64_t now_us)
 {
     frames->begun_us = now_us;
     frames->drawn_us = 0;
+    frames->waited_us = frames->wait_from_us = 0;
 }
 
 /* A frame counts with all three moments, so a drawn with no begin before
@@ -45,6 +47,21 @@ void panel_frames_begin(panel_frames_t *frames, int64_t now_us)
 void panel_frames_drawn(panel_frames_t *frames, int64_t now_us)
 {
     frames->drawn_us = now_us;
+}
+
+/* A wait counts at its end, and only while the frame draws. A begin forgets
+ * a wait that started before it. */
+void panel_frames_wait_begin(panel_frames_t *frames, int64_t now_us)
+{
+    frames->wait_from_us = now_us;
+}
+
+void panel_frames_wait_end(panel_frames_t *frames, int64_t now_us)
+{
+    if (frames->wait_from_us && frames->begun_us && !frames->drawn_us &&
+        now_us > frames->wait_from_us)
+        frames->waited_us += now_us - frames->wait_from_us;
+    frames->wait_from_us = 0;
 }
 
 static void add(panel_frames_spread_t *spread, int64_t us)
@@ -77,6 +94,7 @@ void panel_frames_shown(panel_frames_t *frames, int64_t now_us)
     if (whole && frames->shown_us && interval_us < (int64_t)PANEL_FRAMES_GAP_MS * 1000) {
         add(&frames->interval, interval_us);
         add(&frames->draw, frames->drawn_us - frames->begun_us);
+        add(&frames->wait, frames->waited_us);
         add(&frames->lead, frames->begun_us - frames->shown_us);
         if (frames->period_us)
             frames->periods[periods(interval_us, frames->period_us) - 1]++;
@@ -84,6 +102,7 @@ void panel_frames_shown(panel_frames_t *frames, int64_t now_us)
     }
     frames->shown_us = now_us;
     frames->begun_us = frames->drawn_us = 0;
+    frames->waited_us = frames->wait_from_us = 0;
 }
 
 /* The step at which 95 frames of a hundred are in, or fewer. */
@@ -144,6 +163,10 @@ void panel_frames_stats(const panel_frames_t *frames, panel_frame_stats_t *out)
     out->draw_mean_ms = to_ms(draw->sum_us / frames->counted);
     out->draw_p95_ms = p95(draw);
     out->draw_most_ms = to_ms(draw->most_us);
+    const panel_frames_spread_t *wait = &frames->wait;
+    out->wait_mean_ms = to_ms(wait->sum_us / frames->counted);
+    out->wait_p95_ms = p95(wait);
+    out->wait_most_ms = to_ms(wait->most_us);
     const panel_frames_spread_t *lead = &frames->lead;
     out->lead_mean_ms = to_ms(lead->sum_us / frames->counted);
     out->lead_p95_ms = p95(lead);

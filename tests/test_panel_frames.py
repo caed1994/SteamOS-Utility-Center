@@ -9,8 +9,8 @@ first, so that each change is checked against numbers from the board.
 
 firmware/companion/main/panel_frames.c counts the frames, and the harness
 in tests/c/panel-frames-harness.c drives it here. Each frame gives its
-interval, its draw time and its lead time. It also counts for the periods
-of the panel that it took. The rules below hold where the frames come
+interval, its draw time, its wait for a buffer and its lead time. It also
+counts for the periods of the panel that it took. The rules below hold where the frames come
 from, when the count stands still, and the pace of the refresh and of the
 tasks around the drawing.
 
@@ -44,6 +44,8 @@ HARNESS = os.path.join(REPO, "tests", "c", "panel-frames-harness.c")
 # pixel clocks. See PANEL_FRAME_CLOCKS in panel_display.c.
 PANEL_FRAME_US = 22100
 PANEL_FAST_FRAME_US = 16575
+# The display files of the two boards.
+DISPLAYS = ("panel_display.c", os.path.join("..", "..", "companion-p4", "main", "p4_display.c"))
 
 
 def compiler():
@@ -70,8 +72,9 @@ def function(text, name):
 
 
 # The numbers of the harness: the frames, the rate, the interval, the draw
-# time and the lead time (each mean, 95 % and most), and four shares.
-NUMBERS = 15
+# time, the wait and the lead time (each mean, 95 % and most), and four
+# shares.
+NUMBERS = 18
 
 
 def shares(counts):
@@ -97,15 +100,16 @@ def periods(interval, period):
 
 def expected(frames, period=0):
     """The numbers of the page for frames in movement, worked out here on
-    their own. Each frame is the interval, the draw time and the lead time
-    in us. A frame with no lead time has a lead time of 1 us, as
-    commands_for gives it."""
+    their own. Each frame is the interval, the draw time, the lead time and
+    the wait in us. A frame with no lead time has a lead time of 1 us, as
+    commands_for gives it, and a frame with no wait has a wait of 0."""
     if not frames:
         return (0,) * NUMBERS
     count = len(frames)
     intervals = [one[0] for one in frames]
     draws = [one[1] for one in frames]
     leads = [max(one[2], 0) if len(one) > 2 else 1 for one in frames]
+    waits = [one[3] if len(one) > 3 else 0 for one in frames]
 
     def p95(values):
         steps = sorted(min(value // 1000, 127) for value in values)
@@ -119,21 +123,28 @@ def expected(frames, period=0):
     return (count, (count * 1000000 + total // 2) // total,
             total // count // 1000, p95(intervals), max(intervals) // 1000,
             sum(draws) // count // 1000, p95(draws), max(draws) // 1000,
+            sum(waits) // count // 1000, p95(waits), max(waits) // 1000,
             sum(leads) // count // 1000, p95(leads), max(leads) // 1000) + shares(counts)
 
 
 def commands_for(frames, start=1000000):
     """A start frame, then one frame for each. A frame is the interval and
-    the draw time in us, and the lead time when there is a third number.
-    With no lead time, the frame begins 1 us after the one before it is on
-    the screen."""
+    the draw time in us, the lead time when there is a third number, and
+    the wait when there is a fourth. With no lead time, the frame begins
+    1 us after the one before it is on the screen. The wait starts 1 us
+    after the begin."""
     shown = start
     lines = ["frame %d %d %d" % (shown - 20000, shown - 10000, shown)]
     for one in frames:
         interval, draw = one[0], one[1]
         begun = shown + (one[2] if len(one) > 2 else 1)
         shown += interval
-        lines.append("frame %d %d %d" % (begun, begun + draw, shown))
+        if len(one) > 3:
+            lines += ["begin %d" % begun, "waitbegin %d" % (begun + 1),
+                      "waitend %d" % (begun + 1 + one[3]), "drawn %d" % (begun + draw),
+                      "shown %d" % shown]
+        else:
+            lines.append("frame %d %d %d" % (begun, begun + draw, shown))
     return lines
 
 
@@ -177,7 +188,7 @@ class FramesTest(unittest.TestCase):
     def test_the_first_frame_after_a_rest_is_a_start(self):
         self.assertEqual(self.stats("frame 1000000 1010000 1022100"), (0,) * NUMBERS)
         self.assertEqual(self.stats(*commands_for([(PANEL_FRAME_US, 14000)])),
-                         (1, 45, 22, 22, 22, 14, 14, 14, 0, 0, 0, 0, 0, 0, 0))
+                         (1, 45, 22, 22, 22, 14, 14, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 
     def test_a_rest_starts_a_new_movement(self):
         frames = commands_for([(PANEL_FRAME_US, 14000)])
@@ -275,19 +286,73 @@ class FramesTest(unittest.TestCase):
                   (3 * PANEL_FAST_FRAME_US, 31000, 6000)]
         got = self.stats(*commands_for(frames))
         self.assertEqual(got, expected(frames))
-        self.assertEqual(got[8:11], (3, 6, 6))
+        self.assertEqual(got[11:14], (3, 6, 6))
 
     def test_a_lead_time_below_nought_counts_as_nought(self):
         start = ["frame 1000000 1010000 1020000"]
         got = self.stats(*start + ["begin 1019000", "drawn 1030000", "shown 1053150"])
-        self.assertEqual((got[0], got[8], got[9], got[10]), (1, 0, 0, 0))
+        self.assertEqual((got[0], got[11], got[12], got[13]), (1, 0, 0, 0))
+
+    def test_the_wait_is_the_part_of_the_draw_time_in_the_waits(self):
+        frames = [(2 * PANEL_FAST_FRAME_US, 29000, 2500, 12000),
+                  (2 * PANEL_FAST_FRAME_US, 30000, 1200, 3000),
+                  (3 * PANEL_FAST_FRAME_US, 31000, 6000, 26000)]
+        got = self.stats(*commands_for(frames))
+        self.assertEqual(got, expected(frames))
+        self.assertEqual((got[5:8], got[8:11]), ((30, 31, 31), (13, 26, 26)))
+
+    def test_the_waits_are_those_of_the_frames(self):
+        draw = random.Random(4421)
+        frames = []
+        for _ in range(2000):
+            interval = PANEL_FAST_FRAME_US * draw.choice([1, 2, 2, 3]) + draw.randint(-300, 300)
+            time = draw.randint(4000, interval - 4000)
+            frames.append((interval, time, draw.randint(1, 3000), draw.randint(0, time - 2)))
+        self.assertEqual(self.stats(*commands_for(frames)), expected(frames))
+
+    def test_the_waits_of_a_frame_add_up(self):
+        start = ["frame 1000000 1010000 1020000"]
+        got = self.stats(*start + ["begin 1021000", "waitbegin 1022000", "waitend 1026000",
+                                   "waitbegin 1030000", "waitend 1037500", "drawn 1040000",
+                                   "shown 1053150"])
+        self.assertEqual((got[0], got[8:11]), (1, (11, 11, 11)))
+
+    def test_a_wait_outside_the_drawing_does_not_count(self):
+        start = ["frame 1000000 1010000 1020000"]
+        for lines in (
+                # Before the begin, and across it.
+                ["waitbegin 1020500", "waitend 1020900", "begin 1021000", "drawn 1030000"],
+                ["waitbegin 1020500", "begin 1021000", "waitend 1026000", "drawn 1030000"],
+                # After the drawn.
+                ["begin 1021000", "drawn 1030000", "waitbegin 1031000", "waitend 1040000"],
+                # An end with no start.
+                ["begin 1021000", "waitend 1025000", "drawn 1030000"]):
+            got = self.stats(*start + lines + ["shown 1053150"])
+            self.assertEqual((got[0], got[8:11]), (1, (0, 0, 0)), lines)
+
+    def test_a_wait_does_not_carry_over_to_the_next_frame(self):
+        start = ["frame 1000000 1010000 1020000"]
+        # A frame that waits 8 ms, then a frame with no wait.
+        got = self.stats(*start + ["begin 1021000", "waitbegin 1022000", "waitend 1030000",
+                                   "drawn 1035000", "shown 1053150",
+                                   "begin 1054000", "drawn 1070000", "shown 1086300"])
+        self.assertEqual((got[0], got[8:11]), (2, (4, 8, 8)))
+        # The wait of a refresh that drew no frame.
+        got = self.stats(*start + ["begin 1021000", "waitbegin 1022000", "waitend 1030000",
+                                   "begin 1031000", "drawn 1035000", "shown 1053150"])
+        self.assertEqual((got[0], got[8:11]), (1, (0, 0, 0)))
+        # A wait with no end, and its end in the next frame.
+        got = self.stats(*start + ["begin 1021000", "waitbegin 1022000", "drawn 1035000",
+                                   "shown 1053150", "begin 1054000", "waitend 1060000",
+                                   "drawn 1070000", "shown 1086300"])
+        self.assertEqual((got[0], got[8:11]), (2, (0, 0, 0)))
 
     def test_each_frame_counts_for_the_periods_it_took(self):
         frames = ([(2 * PANEL_FAST_FRAME_US, 29000)] * 51 + [(3 * PANEL_FAST_FRAME_US, 31000)] * 44
                   + [(4 * PANEL_FAST_FRAME_US, 40000)] * 5)
         got = self.stats("period %d" % PANEL_FAST_FRAME_US, *commands_for(frames))
         self.assertEqual(got, expected(frames, PANEL_FAST_FRAME_US))
-        self.assertEqual(got[11:], (0, 51, 44, 5))
+        self.assertEqual(got[14:], (0, 51, 44, 5))
 
     def test_the_periods_round_to_the_nearest_one(self):
         period = PANEL_FAST_FRAME_US
@@ -300,41 +365,41 @@ class FramesTest(unittest.TestCase):
             got = self.stats("period %d" % period, *commands_for([(interval, 1000)]))
             share = [0, 0, 0, 0]
             share[taken - 1] = 100
-            self.assertEqual(got[11:], tuple(share), interval)
+            self.assertEqual(got[14:], tuple(share), interval)
 
     def test_the_shares_add_up_to_a_hundred(self):
         period = PANEL_FAST_FRAME_US
         # A third each: the point that is left goes to the first.
         got = self.stats("period %d" % period, *commands_for(
             [(period, 1000), (2 * period, 1000), (3 * period, 1000)]))
-        self.assertEqual(got[11:], (34, 33, 33, 0))
+        self.assertEqual(got[14:], (34, 33, 33, 0))
         # One, two, three and one of seven: 14.3, 28.6, 42.9 and 14.3 %.
         frames = ([(period, 1000)] + [(2 * period, 1000)] * 2 + [(3 * period, 1000)] * 3
                   + [(4 * period, 1000)])
         got = self.stats("period %d" % period, *commands_for(frames))
-        self.assertEqual(got[11:], (14, 29, 43, 14))
+        self.assertEqual(got[14:], (14, 29, 43, 14))
         draw = random.Random(1661)
         for _ in range(40):
             frames = [(draw.randint(1, 5) * period + draw.randint(-2000, 2000), 1000)
                       for _ in range(draw.randint(1, 60))]
             got = self.stats("period %d" % period, *commands_for(frames))
-            self.assertEqual(sum(got[11:]), 100)
+            self.assertEqual(sum(got[14:]), 100)
             self.assertEqual(got, expected(frames, period))
 
     def test_no_shares_while_the_period_is_not_known(self):
         frames = [(2 * PANEL_FAST_FRAME_US, 29000)] * 3
         got = self.stats(*commands_for(frames))
-        self.assertEqual((got[0], got[11:]), (3, (0, 0, 0, 0)))
+        self.assertEqual((got[0], got[14:]), (3, (0, 0, 0, 0)))
         # A period of nought or less is not known either.
         for period in (0, -PANEL_FAST_FRAME_US):
             got = self.stats("period %d" % PANEL_FAST_FRAME_US, "period %d" % period,
                              *commands_for(frames))
-            self.assertEqual((got[0], got[11:]), (3, (0, 0, 0, 0)), period)
+            self.assertEqual((got[0], got[14:]), (3, (0, 0, 0, 0)), period)
 
     def test_a_reset_keeps_the_period(self):
         frames = [(2 * PANEL_FAST_FRAME_US, 29000)] * 2
         got = self.stats("period %d" % PANEL_FAST_FRAME_US, "reset", *commands_for(frames))
-        self.assertEqual(got[11:], (0, 100, 0, 0))
+        self.assertEqual(got[14:], (0, 100, 0, 0))
 
     def test_a_new_period_starts_a_new_movement(self):
         first = ["period %d" % PANEL_FRAME_US] + commands_for([(2 * PANEL_FRAME_US, 29000)] * 2)
@@ -347,24 +412,32 @@ class FramesTest(unittest.TestCase):
                                    "frame 1088401 1100000 1121550",
                                    "frame 1121551 1140000 1154700"])
         self.assertEqual(got[0], 3)
-        self.assertEqual(got[11:], (0, 100, 0, 0))
+        self.assertEqual(got[14:], (0, 100, 0, 0))
 
 
 class WhereTest(unittest.TestCase):
 
-    def test_the_display_gives_the_three_moments(self):
-        display = code("panel_display.c")
-        for event, handler in (("LV_EVENT_REFR_START", "frame_begun"),
-                               ("LV_EVENT_FLUSH_START", "frame_flush"),
-                               ("LV_EVENT_FLUSH_FINISH", "frame_flushed")):
-            self.assertRegex(display, r"lv_display_add_event_cb\(screen,%s,%s,NULL\)"
-                             % (handler, event))
-        # Only the last area hands a frame to the panel.
-        self.assertIn("lv_display_flush_is_last", function(display, "frame_flush"))
-        flushed = function(display, "frame_flushed")
-        self.assertIn("lv_display_flush_is_last", flushed)
-        # The startup animation does not count.
-        self.assertIn("if(panel_boot_playing())panel_frames_break(&panel_frames);", flushed)
+    def test_the_display_gives_the_moments(self):
+        for name in DISPLAYS:
+            display = code(name)
+            for event, handler in (("LV_EVENT_REFR_START", "frame_begun"),
+                                   ("LV_EVENT_FLUSH_START", "frame_flush"),
+                                   ("LV_EVENT_FLUSH_FINISH", "frame_flushed"),
+                                   ("LV_EVENT_FLUSH_WAIT_START", "frame_wait_begin"),
+                                   ("LV_EVENT_FLUSH_WAIT_FINISH", "frame_wait_end")):
+                self.assertRegex(display, r"lv_display_add_event_cb\(screen,%s,%s,NULL\)"
+                                 % (handler, event), name)
+            # Only the last area hands a frame to the panel.
+            self.assertIn("lv_display_flush_is_last", function(display, "frame_flush"), name)
+            flushed = function(display, "frame_flushed")
+            self.assertIn("lv_display_flush_is_last", flushed, name)
+            # The startup animation does not count.
+            self.assertIn("if(panel_boot_playing())panel_frames_break(&panel_frames);", flushed,
+                          name)
+            self.assertIn("panel_frames_wait_begin(&panel_frames,esp_timer_get_time());",
+                          function(display, "frame_wait_begin"), name)
+            self.assertIn("panel_frames_wait_end(&panel_frames,esp_timer_get_time());",
+                          function(display, "frame_wait_end"), name)
 
     def test_the_page_holds_the_count_and_its_end_starts_it_again(self):
         ui = code("ui.c")
@@ -378,9 +451,10 @@ class WhereTest(unittest.TestCase):
         self.assertIn("health_frames=frames; copy=state;", tick)
         self.assertIn("panel_frame_stats_t frames=health_frames;", main)
         health = re.search(r'ESP_LOGI\("panel_health"[^;]*;', main, re.S).group(0)
-        for said in ("internal_min=", "frames=", "fps=", "gap=", "draw=", "lead=", "periods="):
+        for said in ("internal_min=", "frames=", "fps=", "gap=", "draw=", "wait=", "lead=",
+                     "periods="):
             self.assertIn(said, health)
-        for number in ("frames.lead_mean_ms", "frames.periods_pct[0]", "frames.periods_pct[3]"):
+        for number in ("frames.wait_mean_ms", "frames.wait_most_ms", "frames.lead_mean_ms", "frames.periods_pct[0]", "frames.periods_pct[3]"):
             self.assertIn(number, health)
         self.assertIn("heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)",
                       health)

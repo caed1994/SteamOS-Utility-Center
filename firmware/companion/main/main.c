@@ -1757,7 +1757,7 @@ static void network_task(void *arg)
             bool wifi=state.wifi,online=state.online;
             panel_frame_stats_t frames=health_frames;
             xSemaphoreGive(lock);
-            ESP_LOGI("panel_health","up=%" PRIu32 "s ui_age=%" PRIu32 "ms heap=%u internal=%u internal_min=%u largest=%u min=%u net_stack=%u ui_stack=%u/%u wifi=%d pc=%d standby=%d radio_rest=%d cpu_avg=%uMHz low=%u%% key_slowest=%ums frames=%u fps=%d gap=%d/%d/%dms draw=%d/%d/%dms lead=%d/%d/%dms periods=%d/%d/%d/%d%%",
+            ESP_LOGI("panel_health","up=%" PRIu32 "s ui_age=%" PRIu32 "ms heap=%u internal=%u internal_min=%u largest=%u min=%u net_stack=%u ui_stack=%u/%u wifi=%d pc=%d standby=%d radio_rest=%d cpu_avg=%uMHz low=%u%% key_slowest=%ums frames=%u fps=%d gap=%d/%d/%dms draw=%d/%d/%dms wait=%d/%d/%dms lead=%d/%d/%dms periods=%d/%d/%d/%d%%",
                 now_ms/1000,now_ms-atomic_load(&ui_heartbeat_ms),
                 (unsigned)esp_get_free_heap_size(),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
@@ -1782,12 +1782,14 @@ static void network_task(void *arg)
                  * short press can be lost. See panel_power.c. */
                 (unsigned)panel_power_slowest_read_ms(),
                 /* The frames in movement since the page of the panel was
-                 * last closed: mean, 95th percentile and most, and the
-                 * share that took one, two, three, and four or more
-                 * frames of the panel. */
+                 * last closed: mean, 95th percentile and most of the
+                 * interval, the draw time, its waits for a buffer and the
+                 * lead time, and the share that took one, two, three,
+                 * and four or more frames of the panel. */
                 (unsigned)frames.frames,frames.fps,
                 frames.interval_mean_ms,frames.interval_p95_ms,frames.interval_most_ms,
                 frames.draw_mean_ms,frames.draw_p95_ms,frames.draw_most_ms,
+                frames.wait_mean_ms,frames.wait_p95_ms,frames.wait_most_ms,
                 frames.lead_mean_ms,frames.lead_p95_ms,frames.lead_most_ms,
                 frames.periods_pct[0],frames.periods_pct[1],frames.periods_pct[2],
                 frames.periods_pct[3]);

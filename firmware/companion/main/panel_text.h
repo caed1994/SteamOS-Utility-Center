@@ -136,6 +136,7 @@
     X(TXT_SELF_FPS_SAID,   "%d fps (%u frames)",    "%d fps (%u Bilder)") \
     X(TXT_SELF_INTERVAL,   "Frame interval",        "Bildabstand") \
     X(TXT_SELF_DRAW,       "Draw time",             "Zeichenzeit") \
+    X(TXT_SELF_WAIT,       "Buffer wait",           "Warten auf Puffer") \
     X(TXT_SELF_LEAD,       "Lead time",             "Vorlauf") \
     X(TXT_SELF_PERIODS,    "Panel frames",          "Panelbilder") \
     X(TXT_SELF_TOUCH,      "TOUCH",                 "TOUCH") \

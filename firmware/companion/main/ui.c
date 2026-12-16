@@ -195,7 +195,7 @@ enum { SELF_VERSION, SELF_UPTIME, SELF_MEMORY,
        SELF_CHARGE, SELF_SUPPLY, SELF_VBAT, SELF_PHASE, SELF_VBUS,
        SELF_VSYS, SELF_DIE, SELF_HELD,
        SELF_CHARGE_MA, SELF_CHARGE_MV, SELF_INPUT_MA,
-       SELF_FPS, SELF_INTERVAL, SELF_DRAW, SELF_LEAD, SELF_PERIODS,
+       SELF_FPS, SELF_INTERVAL, SELF_DRAW, SELF_WAIT, SELF_LEAD, SELF_PERIODS,
        SELF_PRESSES, SELF_LOST, SELF_SHORTEST, SELF_LATE, SELF_WEAKEST, SELF_ERRORS,
        SELF_THRESHOLDS, SELF_ROWS };
 /* The phases of the charge in a row, as the power chip counts them: see
@@ -1806,6 +1806,9 @@ static void self_frames_show(void)
     snprintf(said,sizeof said,"%d / %d / %d ms",frames.draw_mean_ms,
              frames.draw_p95_ms,frames.draw_most_ms);
     self_say(SELF_DRAW,any?said:"");
+    snprintf(said,sizeof said,"%d / %d / %d ms",frames.wait_mean_ms,
+             frames.wait_p95_ms,frames.wait_most_ms);
+    self_say(SELF_WAIT,any?said:"");
     snprintf(said,sizeof said,"%d / %d / %d ms",frames.lead_mean_ms,
              frames.lead_p95_ms,frames.lead_most_ms);
     self_say(SELF_LEAD,any?said:"");
@@ -1896,12 +1899,21 @@ void panel_ui_self_open(void)
     lv_obj_set_style_text_color(update_button,lv_color_hex(ON_ACCENT),0);
     lv_obj_add_flag(update_card,LV_OBJ_FLAG_HIDDEN);
     /* The frames in movement, with a line under the rows that says what
-     * the numbers are and since when they count. */
+     * the numbers are and since when they count. The square screen has no
+     * room for the wait on the first screen of the page, so the health
+     * line alone gives its wait. */
+#ifdef PANEL_BOARD_P4
+    static const int motion[]={SELF_FPS,SELF_INTERVAL,SELF_DRAW,SELF_WAIT,SELF_LEAD,SELF_PERIODS};
+    static const panel_text_id_t motion_names[]={TXT_SELF_FPS,TXT_SELF_INTERVAL,TXT_SELF_DRAW,
+                                                 TXT_SELF_WAIT,TXT_SELF_LEAD,TXT_SELF_PERIODS};
+#else
     static const int motion[]={SELF_FPS,SELF_INTERVAL,SELF_DRAW,SELF_LEAD,SELF_PERIODS};
     static const panel_text_id_t motion_names[]={TXT_SELF_FPS,TXT_SELF_INTERVAL,TXT_SELF_DRAW,
                                                  TXT_SELF_LEAD,TXT_SELF_PERIODS};
-    lv_obj_t *motion_card=self_card(column,TXT_SELF_MOTION,motion,5,motion_names);
-    int32_t note_top=PC_TITLE_ROOM+5*PC_ROW_STEP;
+#endif
+    int motion_rows=(int)(sizeof motion/sizeof *motion);
+    lv_obj_t *motion_card=self_card(column,TXT_SELF_MOTION,motion,motion_rows,motion_names);
+    int32_t note_top=PC_TITLE_ROOM+motion_rows*PC_ROW_STEP;
     lv_obj_t *note=text_at(motion_card,panel_text(TXT_SELF_MOTION_WHAT),18,note_top,404,&panel_font_12,MUTED);
     lv_label_set_long_mode(note,LV_LABEL_LONG_WRAP);
     lv_obj_set_height(motion_card,note_top+2*lv_font_get_line_height(&panel_font_12)+PC_CARD_END+4);

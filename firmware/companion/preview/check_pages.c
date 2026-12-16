@@ -2014,6 +2014,8 @@ int main(void)
         }
         card=lv_obj_get_parent(label(screen_now,panel_text(TXT_SELF_MOTION)));
         for(unsigned i=0;i<5;i++)assert(lv_obj_get_parent(label(screen_now,shown[i]))==card);
+        // The wait for a buffer is in the health line alone: no room here.
+        assert(!label(card,panel_text(TXT_SELF_WAIT)));
         static const panel_text_id_t names[]={TXT_SELF_FPS,TXT_SELF_INTERVAL,TXT_SELF_DRAW,
                                               TXT_SELF_LEAD,TXT_SELF_PERIODS};
         for(unsigned i=0;i<sizeof names/sizeof *names;i++)

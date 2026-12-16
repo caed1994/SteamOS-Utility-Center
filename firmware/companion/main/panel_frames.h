@@ -12,10 +12,15 @@
 // hands the last area of the frame to the panel (drawn), and the panel
 // shows it (shown). The flush of the port waits there for the end of the
 // frame on the glass, so shown is the moment the frame is on the screen.
+// Between begin and drawn, LVGL can wait until the panel takes no more
+// of the buffer that it must use next (wait_begin and wait_end).
 //
-// Three numbers come out of each frame:
+// Four numbers come out of each frame:
 //   interval   from the frame before it on the screen to this one
-//   draw time  from begin to drawn: the work of the CPU for the frame
+//   draw time  from begin to drawn: the work of the CPU for the frame,
+//              with the waits in it
+//   wait       the waits for a buffer between begin and drawn, added: the
+//              part of the draw time in which the CPU does not draw
 //   lead time  from the frame before it on the screen to begin: what runs
 //              between two frames before the drawing starts, such as the
 //              touch and the timers of the screen
@@ -57,7 +62,7 @@ typedef struct {
 } panel_frames_spread_t;
 
 typedef struct {
-    panel_frames_spread_t interval, draw, lead;
+    panel_frames_spread_t interval, draw, wait, lead;
     // The frames that counted.
     uint32_t counted;
     // The frames that counted while the period was known, by the periods
@@ -67,6 +72,9 @@ typedef struct {
     int64_t period_us;
     // The frame on its way, and the one on the screen. Nought for none.
     int64_t begun_us, drawn_us, shown_us;
+    // The waits of the frame on its way, and the start of the wait that
+    // runs. Nought for none.
+    int64_t waited_us, wait_from_us;
     // Nothing counts while this is set.
     bool held;
 } panel_frames_t;
@@ -77,6 +85,7 @@ typedef struct {
     int fps;
     int interval_mean_ms, interval_p95_ms, interval_most_ms;
     int draw_mean_ms, draw_p95_ms, draw_most_ms;
+    int wait_mean_ms, wait_p95_ms, wait_most_ms;
     int lead_mean_ms, lead_p95_ms, lead_most_ms;
     // The share of the frames that took one, two, three, and four or more
     // periods, in whole percent that add up to a hundred. All nought while
@@ -102,5 +111,9 @@ void panel_frames_period(panel_frames_t *frames, int64_t period_us);
 void panel_frames_begin(panel_frames_t *frames, int64_t now_us);
 void panel_frames_drawn(panel_frames_t *frames, int64_t now_us);
 void panel_frames_shown(panel_frames_t *frames, int64_t now_us);
+// A wait for a buffer starts and ends. Only a wait between begin and drawn
+// counts, for the frame on its way.
+void panel_frames_wait_begin(panel_frames_t *frames, int64_t now_us);
+void panel_frames_wait_end(panel_frames_t *frames, int64_t now_us);
 
 void panel_frames_stats(const panel_frames_t *frames, panel_frame_stats_t *out);

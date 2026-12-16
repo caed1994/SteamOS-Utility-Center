@@ -9,11 +9,17 @@
 // - the outer edges of the cards on the edges of the card of the sensors;
 // - each page filled down to the same line, one gap over the sensors;
 // - the time in the head, clear of the two places to tap there.
+//
+// And on the page of the panel, in English and German: the frames in
+// movement with the wait for a buffer, which the square screen has no room
+// for, on the first screen of the page.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include "lvgl.h"
+#include "panel_frames.h"
 #include "panel_screen.h"
+#include "panel_text.h"
 #include "ui.h"
 
 #ifndef PANEL_BOARD_P4
@@ -68,6 +74,38 @@ static edges_t page_edges(lv_obj_t *page)
         }
     }
     return e;
+}
+/* Four frames of a swipe: the lead, the draw time, the interval, and the
+ * wait for a buffer in the draw, in us. They take two, three, two and four
+ * periods of the panel. */
+static void count_frames(void)
+{
+    static const int64_t frames[][4]={{2000,29000,33150,5000},{3000,31000,49725,12000},
+                                       {2000,30000,33150,7000},{9000,45000,66300,21000}};
+    panel_frames_reset(&panel_frames);
+    panel_frames_period(&panel_frames,16575);
+    int64_t shown=1000000;
+    panel_frames_begin(&panel_frames,shown-20000);
+    panel_frames_drawn(&panel_frames,shown-10000);
+    panel_frames_shown(&panel_frames,shown);
+    for(unsigned i=0;i<sizeof frames/sizeof *frames;i++){
+        int64_t begun=shown+frames[i][0];
+        panel_frames_begin(&panel_frames,begun);
+        panel_frames_wait_begin(&panel_frames,begun+1000);
+        panel_frames_wait_end(&panel_frames,begun+1000+frames[i][3]);
+        panel_frames_drawn(&panel_frames,begun+frames[i][1]);
+        shown+=frames[i][2];
+        panel_frames_shown(&panel_frames,shown);
+    }
+    assert(panel_frames.counted==4);
+}
+/* The text of a label in one line in its box. */
+static bool fits(lv_obj_t *o)
+{
+    lv_point_t size;
+    lv_text_get_size(&size,lv_label_get_text(o),lv_obj_get_style_text_font(o,0),0,0,
+                     LV_COORD_MAX,LV_TEXT_FLAG_NONE);
+    return size.x<=lv_obj_get_width(o);
 }
 static void flush(lv_display_t *display,const lv_area_t *a,uint8_t *data){(void)a;(void)data;lv_display_flush_ready(display);}
 static uint8_t pixels[PANEL_SCREEN_W*PANEL_SCREEN_H*4];
@@ -134,7 +172,38 @@ int main(void)
         }
     }
     assert(taps==2);
+    /* The rows of the frames on the page of the panel, in their order, each
+     * name beside its value and in its box, and the card over the bottom
+     * of the screen. */
+    static const panel_text_id_t names[]={TXT_SELF_FPS,TXT_SELF_INTERVAL,TXT_SELF_DRAW,
+                                          TXT_SELF_WAIT,TXT_SELF_LEAD,TXT_SELF_PERIODS};
+    static const char *const values[]={"45 / 66 / 66 ms","33 / 45 / 45 ms","11 / 21 / 21 ms",
+                                       "4 / 9 / 9 ms","0 / 50 / 25 / 25 %"};
+    for(int language=PANEL_ENGLISH;language<=PANEL_GERMAN;language++){
+        panel_settings_t words={.brightness=70,.sound_volume=30,.language=language};
+        panel_ui_create(NULL,NULL,NULL,&words);
+        panel_ui_update(&state);
+        count_frames();
+        panel_ui_self_open();
+        lv_obj_update_layout(lv_screen_active());
+        lv_obj_t *card=lv_obj_get_parent(label(lv_screen_active(),panel_text(TXT_SELF_MOTION)));
+        assert(card);
+        int32_t above=-1;
+        for(unsigned i=0;i<sizeof names/sizeof *names;i++){
+            lv_obj_t *name=label(card,panel_text(names[i]));
+            assert(name&&fits(name));
+            lv_area_t at=area(name);
+            assert(at.y1>above);
+            above=at.y1;
+            if(i==0)continue;
+            lv_obj_t *value=label(card,values[i-1]);
+            assert(value&&fits(value)&&area(value).y1==at.y1);
+        }
+        lv_area_t whole=area(card);
+        assert(whole.y2<PANEL_SCREEN_H);
+    }
     printf("OK: %d places of the band, two pages each, one gap of %d between each two cards, "
-           "and the time clear of the head.\n",checked,GAP);
+           "the time clear of the head, and the wait for a buffer on the page of the panel.\n",
+           checked,GAP);
     return 0;
 }
