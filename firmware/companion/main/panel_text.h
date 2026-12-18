@@ -113,6 +113,7 @@
                            "Kein Controller verbunden") \
     X(TXT_NO_BATTERY,      "No battery reading",    "Kein Akkustand") \
     X(TXT_PC_AUDIO,        "PC AUDIO",              "PC-TON") \
+    X(TXT_PC_AUDIO_NAME,   "PC audio",              "PC-Ton") \
     X(TXT_SELF_TITLE,      "Panel info",            "Panel-Info") \
     X(TXT_SELF_FIRMWARE,   "FIRMWARE",              "FIRMWARE") \
     X(TXT_SELF_VERSION,    "Version",               "Version") \
@@ -192,6 +193,7 @@
     X(TXT_PC_SYSTEM,       "SYSTEM",                "SYSTEM") \
     X(TXT_PC_HARDWARE,     "HARDWARE",              "HARDWARE") \
     X(TXT_PC_NETWORK,      "NETWORK",               "NETZWERK") \
+    X(TXT_PC_USE,          "LOAD",                  "AUSLASTUNG") \
     X(TXT_PC_NAME,         "Name",                  "Gerätename") \
     X(TXT_PC_OS,           "Operating system",      "Betriebssystem") \
     X(TXT_PC_BUILD,        "Build",                 "Build-Nummer") \
@@ -214,7 +216,9 @@
     X(TXT_UPTIME_HOURS,    "%d h %d min",           "%d Std. %d Min.") \
     X(TXT_RPM,             "%d rpm",                "%d U/min") \
     X(TXT_PC_VOLUME,       "PC VOLUME",             "PC-LAUTSTÄRKE") \
+    X(TXT_PC_VOLUME_NAME,  "PC volume",             "PC-Lautstärke") \
     X(TXT_PC_CONTROL,      "PC CONTROL",            "PC-STEUERUNG") \
+    X(TXT_PC_CONTROL_NAME, "PC control",            "PC-Steuerung") \
     X(TXT_WAKE,            "Wake",                  "Aufwecken") \
     X(TXT_WAKE_WHAT,       "Send a wake signal over the network", \
                            "Weckruf über das Netzwerk senden") \
@@ -277,6 +281,7 @@
     X(TXT_PLAYING,         "Now playing", "Läuft gerade") \
     X(TXT_NOTHING_PLAYING, "No game running", "Es läuft kein Spiel") \
     X(TXT_ACHIEVEMENTS,    "ACHIEVEMENTS",          "ERRUNGENSCHAFTEN") \
+    X(TXT_ACHIEVEMENTS_NAME, "Achievements",        "Errungenschaften") \
     X(TXT_CLOCK_UNSET,     "No time yet",           "Noch keine Uhrzeit") \
     X(TXT_DATE_FORMAT,     "%s, %d %s",             "%s, %d. %s") \
     X(TXT_SUNDAY,          "Sunday",                "Sonntag") \
