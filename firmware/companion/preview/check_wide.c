@@ -34,7 +34,10 @@
 // - the sign of an empty card large above its words, and drawn whole;
 // - a large tile for each controller, its level in large digits;
 // - the load of the PC in a card of its own, gone while the PC is off;
-// - the rounder corners of the cards and of the buttons.
+// - the rounder corners of the cards and of the buttons, and no border
+//   in sight on either;
+// - the sign, the two lines of words and the switch of the sound on one
+//   middle line.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -245,6 +248,8 @@ static void check_empty(lv_obj_t *words)
     assert(drawn.y2+12+1==text.y1);
     assert(LV_ABS((drawn.x1+drawn.x2)-(text.x1+text.x2))<=1);
 }
+/* The track of the switch after the words of the card of the sound. */
+static lv_obj_t *track_of(lv_obj_t *sound,int32_t at){return lv_obj_get_child(lv_obj_get_child(sound,at+2),0);}
 static void check_look(void)
 {
     panel_palette_t colours=panel_palette(0,0);
@@ -289,7 +294,18 @@ static void check_look(void)
         assert(lv_color_eq(lv_obj_get_style_image_recolor(sign,0),lv_color_hex(colours.accent_text)));
     }
     assert(!label(band,panel_text(TXT_PC_AUDIO))&&!label(band,panel_text(TXT_PC_CONTROL)));
-    assert(lv_obj_get_style_radius(lv_obj_get_parent(label(band,panel_text(TXT_TO_GAME))),0)==8);
+    lv_obj_t *to_game=lv_obj_get_parent(label(band,panel_text(TXT_TO_GAME)));
+    assert(lv_obj_get_style_radius(to_game,0)==8);
+    assert(lv_obj_get_style_border_opa(to_game,0)==LV_OPA_TRANSP&&lv_obj_get_style_border_opa(foot,0)==LV_OPA_TRANSP);
+    /* The head of the card of the sound. The sum of the two edges is twice
+     * the middle, so 2 is one pixel. */
+    lv_obj_t *title=label(band,panel_text(TXT_PC_AUDIO_NAME)),*sound=lv_obj_get_parent(title);
+    int32_t at=(int32_t)lv_obj_get_index(title);
+    lv_area_t sign=area(lv_obj_get_child(sound,at-1)),said=area(lv_obj_get_child(sound,at+1));
+    lv_area_t track=area(track_of(sound,at));
+    assert(lv_obj_check_type(lv_obj_get_child(sound,at-1),&lv_image_class)&&lv_area_get_height(&track)==28);
+    int32_t middle=sign.y1+sign.y2;
+    assert(LV_ABS(area(title).y1+said.y2-middle)<=2&&LV_ABS(track.y1+track.y2-middle)<=2);
     /* A drive less: the sign over the words. */
     check_empty(label(band,panel_text(TXT_NO_DRIVES)));
     /* The marks follow the band, to the last two pages. */

@@ -473,13 +473,20 @@ static void slide_out(lv_obj_t *page)
  * ones: its cards are larger, and the same corner looks sharper there. */
 #define CARD_RADIUS PANEL_WIDE(6,10)
 #define BUTTON_RADIUS PANEL_WIDE(5,8)
+/* The wide screen is flat: a card and a button stand off by their face
+ * alone, and their border is clear. The border keeps its width, so that
+ * what is in a card stands where it stands on the square screen. */
+#define EDGE_OPA PANEL_WIDE(LV_OPA_COVER,LV_OPA_TRANSP)
 static lv_obj_t *panel(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,bool border)
 {
     lv_obj_t *o=lv_obj_create(parent);lv_obj_remove_style_all(o);
     lv_obj_set_pos(o,x,y);lv_obj_set_size(o,w,h);
     lv_obj_set_style_bg_color(o,lv_color_hex(color),0);lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);
     lv_obj_remove_flag(o,LV_OBJ_FLAG_SCROLLABLE);
-    if(border){lv_obj_set_style_border_width(o,1,0);lv_obj_set_style_border_color(o,lv_color_hex(EDGE),0);lv_obj_set_style_radius(o,CARD_RADIUS,0);}
+    if(border){
+        lv_obj_set_style_border_width(o,1,0);lv_obj_set_style_border_color(o,lv_color_hex(EDGE),0);
+        lv_obj_set_style_border_opa(o,EDGE_OPA,0);lv_obj_set_style_radius(o,CARD_RADIUS,0);
+    }
     return o;
 }
 /* A page over the start screen: the settings, the order, the controllers,
@@ -577,6 +584,7 @@ static lv_obj_t *button(lv_obj_t *parent,const char *caption,int x,int y,int w,i
     lv_obj_set_style_bg_color(b,lv_color_hex(BUTTON),0);
     lv_obj_set_style_text_color(b,lv_color_hex(TEXT),0);lv_obj_set_style_text_font(b,&panel_font_16,0);
     lv_obj_set_style_radius(b,BUTTON_RADIUS,0);lv_obj_set_style_border_width(b,1,0);lv_obj_set_style_border_color(b,lv_color_hex(EDGE),0);
+    lv_obj_set_style_border_opa(b,EDGE_OPA,0);
     lv_obj_set_style_shadow_width(b,0,0);lv_obj_set_style_pad_all(b,0,0);
     lv_obj_set_style_opa(b,LV_OPA_40,LV_STATE_DISABLED);
     if(caption[0]){lv_obj_t *l=lv_label_create(b);lv_label_set_text(l,caption);lv_obj_center(l);}
@@ -3222,6 +3230,7 @@ static lv_obj_t *alarm_clock_roller(lv_obj_t *box,int x,int count,int selected)
     lv_obj_set_style_text_color(r,lv_color_hex(MUTED),0);
     lv_obj_set_style_bg_color(r,lv_color_hex(BUTTON),0);
     lv_obj_set_style_border_width(r,1,0);lv_obj_set_style_border_color(r,lv_color_hex(EDGE),0);
+    lv_obj_set_style_border_opa(r,EDGE_OPA,0);
     lv_obj_set_style_radius(r,6,0);
     lv_obj_set_style_bg_color(r,lv_color_hex(ACCENT),LV_PART_SELECTED);
     lv_obj_set_style_bg_opa(r,LV_OPA_COVER,LV_PART_SELECTED);
@@ -3496,9 +3505,11 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     lv_obj_t *left=panel(page[0],10,0,222,PAGE_H,CARD,true);
     lv_obj_t *right=panel(page[0],244,0,226,PAGE_H,CARD,true);
     card_name(left,&icon_volume_2,12,PANEL_WIDE(26,34),PANEL_WIDE(TXT_PC_AUDIO,TXT_PC_AUDIO_NAME),
-              70,PANEL_WIDE(19,25),PANEL_WIDE(78,82),&panel_font_12);
-    audio_status=text_at(left,"--",70,PANEL_WIDE(40,48),82,&panel_font_18,TEXT);
-    audio_toggle=button(left,"",154,PANEL_WIDE(24,32),54,48,clicked,PANEL_MUTE);controls[PANEL_MUTE]=audio_toggle;
+              70,PANEL_WIDE(19,38),PANEL_WIDE(78,82),&panel_font_12);
+    /* The wide screen has the sign, the two lines of words and the switch
+     * on one middle line, half way down to the line under them. */
+    audio_status=text_at(left,"--",70,PANEL_WIDE(40,58),82,&panel_font_18,TEXT);
+    audio_toggle=button(left,"",154,PANEL_WIDE(24,34),54,48,clicked,PANEL_MUTE);controls[PANEL_MUTE]=audio_toggle;
     lv_obj_set_style_bg_opa(audio_toggle,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(audio_toggle,0,0);
     lv_obj_t *track=panel(audio_toggle,0,10,52,28,ACCENT,false);lv_obj_remove_flag(track,LV_OBJ_FLAG_CLICKABLE);lv_obj_set_style_radius(track,LV_RADIUS_CIRCLE,0);
     audio_knob=knob_in(track,27,3,22);
