@@ -1806,6 +1806,8 @@ static void cpu_tile_clicked(lv_event_t *e){(void)e;feedback();sensor_menu(false
 /* The wide screen has a higher card, with a bar under two of the
  * readings. */
 #define FOOT_HIGH PANEL_WIDE(48,60)
+/* The room on each side of the marks of the network and the battery. */
+#define STATUS_PAD 12
 /* From the sign of a third to its words. */
 #define SENSOR_GAP 9
 /* How wide a text is in a font. */
@@ -3807,17 +3809,24 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * no battery to stand against. */
     lv_obj_t *status=lv_obj_create(s);
     lv_obj_remove_style_all(status);
-    lv_obj_set_pos(status,FOOT_X+FOOT_W-140,PANEL_SCREEN_H-44);lv_obj_set_size(status,136,44);
+    /* As wide as the marks with STATUS_PAD on each side, so that the shade
+     * of a press has the marks in its middle. Its right edge stands
+     * STATUS_PAD past the marks, and the marks end 5 in from the edge of
+     * the card above. 44 at the least with the reach of a press: 48. */
+    lv_obj_set_size(status,LV_SIZE_CONTENT,44);
+    lv_obj_set_style_pad_hor(status,STATUS_PAD,0);
+    lv_obj_set_style_min_width(status,48-2*BUTTON_REACH,0);
+    lv_obj_align(status,LV_ALIGN_BOTTOM_RIGHT,FOOT_X+FOOT_W-4+STATUS_PAD-PANEL_SCREEN_W,0);
     lv_obj_remove_flag(status,LV_OBJ_FLAG_SCROLLABLE);
     /* A tap on the network and the battery of the panel opens the page of
      * the panel itself. */
     lv_obj_set_style_bg_color(status,lv_color_hex(EDGE),LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(status,LV_OPA_40,LV_STATE_PRESSED);
-    lv_obj_set_style_radius(status,6,0);
+    lv_obj_set_style_radius(status,PANEL_WIDE(6,BUTTON_RADIUS),0);
     lv_obj_add_event_cb(status,self_clicked,LV_EVENT_CLICKED,NULL);
     lv_obj_set_ext_click_area(status,BUTTON_REACH);
     lv_obj_set_flex_flow(status,LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(status,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(status,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(status,10,0);
     wifi_mark=lv_label_create(status);
     lv_label_set_text(wifi_mark,LV_SYMBOL_WIFI);

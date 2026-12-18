@@ -699,6 +699,11 @@ int main(void)
         assert(a.y1<b.y2 && b.y1<a.y2);
         // And the pair at the right edge, where the setup button stood.
         assert(b.x2>=440);
+        // The shade of a press has the pair in its middle: the same room
+        // on each side of it.
+        lv_obj_t *corner=lv_obj_get_parent(net);
+        lv_area_t c;lv_obj_get_coords(corner,&c);
+        assert(a.x1-c.x1==c.x2-b.x2&&a.x1-c.x1>=8);
         // A board whose power chip said nothing has no battery to stand
         // against, and the mark goes to the edge instead of floating.
         s.esp_supply=PANEL_SUPPLY_UNKNOWN;
@@ -706,6 +711,10 @@ int main(void)
         lv_obj_update_layout(lv_screen_active());
         lv_obj_get_coords(net,&a);
         assert(a.x2>=440);
+        // The mark alone is in the middle of the shade too, and the shade
+        // is still wide enough to take a press.
+        lv_obj_get_coords(corner,&c);
+        assert(LV_ABS((a.x1-c.x1)-(c.x2-a.x2))<=1&&lv_area_get_width(&c)+2*2>=48);
     }
     // The mark says whether the panel is on the network, in a colour that
     // asks for a look when it is not.
