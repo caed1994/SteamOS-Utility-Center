@@ -598,7 +598,7 @@ class SliderDragTest(unittest.TestCase):
     change it draws none. check_idle holds that number.
     """
 
-    UPDATE_PARTS = ("temperatures_show", "esp_power_show", "pads_head",
+    UPDATE_PARTS = ("connection_show", "temperatures_show", "esp_power_show", "pads_head",
                     "pads_show", "card_show", "name_show", "history_show",
                     "pc_show", "self_show", "update_layer_show")
     RAW = re.compile(r"lv_label_set_text(?:_fmt)?\(|"
@@ -626,7 +626,7 @@ class SliderDragTest(unittest.TestCase):
         code = self.source("ui.c")
         update = self.function(code, "panel_ui_update")
         # The setup page writes its long text itself and returns.
-        update = update[update.index("set_text(connection,"):]
+        update = update[update.index("connection_show(s);"):]
         self.assertEqual(self.RAW.findall(update), [])
         for name in self.UPDATE_PARTS:
             self.assertEqual(self.RAW.findall(self.function(code, name)), [], name)

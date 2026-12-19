@@ -233,6 +233,9 @@
     X(TXT_WIFI_OFFLINE,    "NO WI-FI",              "KEIN WLAN") \
     X(TXT_PC_ONLINE,       "PC CONNECTED",          "PC VERBUNDEN") \
     X(TXT_PC_OFFLINE,      "PC OFFLINE",            "PC OFFLINE") \
+    X(TXT_WIFI_OFFLINE_NAME, "No Wi-Fi",            "Kein WLAN") \
+    X(TXT_PC_ONLINE_NAME,  "PC connected",          "PC verbunden") \
+    X(TXT_PC_OFFLINE_NAME, "PC offline",            "PC offline") \
     X(TXT_MUTED,           "MUTED",                 "STUMM") \
     X(TXT_ACTIVE,          "ON",                    "AN") \
     X(TXT_CHARGING,        "Charging",              "Lädt") \

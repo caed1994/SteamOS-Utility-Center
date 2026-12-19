@@ -31,14 +31,15 @@ int main(void)
                    "accent=%06x accent_text=%06x on_accent=%06x "
                    "knob=%06x knob_edge=%06x slider_knob=%06x "
                    "red=%06x danger=%06x danger_edge=%06x online=%06x offline=%06x "
-                   "curve_cpu=%06x curve_gpu=%06x curve_watts=%06x\n",
+                   "curve_cpu=%06x curve_gpu=%06x curve_watts=%06x tint=%06x on_tint=%06x warn=%06x\n",
                    (unsigned)p.bg, (unsigned)p.card, (unsigned)p.edge, (unsigned)p.text,
                    (unsigned)p.muted, (unsigned)p.button, (unsigned)p.accent,
                    (unsigned)p.accent_text, (unsigned)p.on_accent, (unsigned)p.knob,
                    (unsigned)p.knob_edge, (unsigned)p.slider_knob, (unsigned)p.red,
                    (unsigned)p.danger, (unsigned)p.danger_edge, (unsigned)p.online,
                    (unsigned)p.offline, (unsigned)p.curve_cpu, (unsigned)p.curve_gpu,
-                   (unsigned)p.curve_watts);
+                   (unsigned)p.curve_watts, (unsigned)p.tint, (unsigned)p.on_tint,
+                   (unsigned)p.warn);
         } else if (sscanf(line, "accent %d", &accent) == 1) {
             printf("%d\n", (int)panel_accent_name(accent));
         } else if (sscanf(line, "theme %d", &theme) == 1) {

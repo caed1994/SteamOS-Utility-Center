@@ -40,6 +40,7 @@ THEMES = 2
 ACCENTS = 8
 
 # The colours of the screen before there was a choice, as ui.c wrote them.
+# A colour that came later, such as the tint, is not in it.
 # The rim of a knob in the colour of the knob is no rim: ui.c draws none.
 AS_IT_WAS = {
     "bg": 0x0C1721, "card": 0x111F2B, "edge": 0x293D51, "text": 0xEDF4FC,
@@ -105,13 +106,16 @@ def hue(rgb):
 
 @unittest.skipUnless(compiler(), "no C compiler here")
 class PaletteTest(unittest.TestCase):
+    # The flags of the build: none for the square screen of the Waveshare
+    # board. See WidePaletteTest.
+    FLAGS = []
 
     @classmethod
     def setUpClass(cls):
         cls.where = tempfile.mkdtemp()
         cls.program = os.path.join(cls.where, "panel-theme")
         done = subprocess.run(
-            [compiler(), "-std=gnu17", "-Wall", "-Wextra", "-Werror",
+            [compiler(), "-std=gnu17", "-Wall", "-Wextra", "-Werror", *cls.FLAGS,
              "-I", FIRMWARE, "-o", cls.program, HARNESS,
              os.path.join(FIRMWARE, "panel_theme.c"),
              os.path.join(FIRMWARE, "panel_led.c"),
@@ -157,7 +161,8 @@ class PaletteTest(unittest.TestCase):
         self.assertEqual(self.ask("size"), ["%d %d" % (THEMES, ACCENTS)])
 
     def test_the_dark_theme_in_blue_is_the_panel_as_it_was(self):
-        self.assertEqual(self.palettes[0, 0], AS_IT_WAS)
+        first = self.palettes[0, 0]
+        self.assertEqual({name: first[name] for name in AS_IT_WAS}, AS_IT_WAS)
 
     def test_a_number_outside_the_lists_is_the_dark_theme_or_blue(self):
         """A stored number of a later firmware, or of nobody."""
@@ -248,13 +253,37 @@ class PaletteTest(unittest.TestCase):
                                  curves)
 
     def test_only_the_accent_follows_the_accent(self):
-        mine = {"accent", "accent_text", "on_accent", "slider_knob"}
+        mine = {"accent", "accent_text", "on_accent", "slider_knob", "tint", "on_tint"}
         for theme in range(THEMES):
             first = self.palettes[theme, 0]
             for accent in range(ACCENTS):
                 for name, value in self.palettes[theme, accent].items():
                     if name not in mine:
                         self.assertEqual(value, first[name], (theme, accent, name))
+
+    def test_a_tint_is_the_accent_made_pale(self):
+        """The round field of the sign of a card, and a choice that is on."""
+        for where, p in self.each():
+            # The words of a choice that is on read on it, and the text too.
+            self.assertGreaterEqual(contrast(p["on_tint"], p["tint"]), 4.5, where)
+            self.assertGreaterEqual(contrast(p["text"], p["tint"]), 7, where)
+            # A sign in the accent stands off its round field.
+            self.assertGreaterEqual(contrast(p["accent_text"], p["tint"]), 3, where)
+            # The words of a choice are in the colour of the accent and not
+            # in the colour of the text.
+            self.assertGreaterEqual(difference(p["on_tint"], p["text"]), 15, where)
+            # The tint is a colour of its own beside the card and a button.
+            for ground in ("card", "button"):
+                self.assertGreaterEqual(difference(p["tint"], p[ground]), 6, (where, ground))
+            self.assertLess(contrast(p["tint"], p["card"]), contrast(p["accent"], p["card"]), where)
+
+    def test_a_warning_reads_and_is_not_the_red(self):
+        """A hot processor or a battery that is nearly empty, in orange."""
+        for where, p in self.each():
+            for ground in ("bg", "card", "button"):
+                self.assertGreaterEqual(contrast(p["warn"], p[ground]), 4.5, (where, ground))
+            for other in ("red", "text", "muted", "online"):
+                self.assertGreaterEqual(difference(p["warn"], p[other]), 20, (where, other))
 
     def test_the_accents_are_the_colours_of_the_led_bar_without_its_white(self):
         accents = [int(n) for n in self.ask(*["accent %d" % a for a in range(ACCENTS)])]
@@ -274,6 +303,27 @@ class PaletteTest(unittest.TestCase):
             found = re.search(r"#define %s 0x([0-9A-Fa-f]{6})" % name, sleep)
             self.assertIsNotNone(found, name)
             self.assertEqual(int(found.group(1), 16), self.palettes[0, 0][part], name)
+
+
+class WidePaletteTest(PaletteTest):
+    """The colours of the Elecrow board, with the same rules.
+
+    Its wide screen draws the cards and the buttons with no border, so its
+    dark card is a little lighter. See panel_theme.c.
+    """
+    FLAGS = ["-DPANEL_BOARD_P4"]
+
+    def test_the_dark_theme_in_blue_is_the_panel_as_it_was(self):
+        first = self.palettes[0, 0]
+        lighter = {"card", "edge", "button"}
+        for name, value in AS_IT_WAS.items():
+            if name in lighter:
+                self.assertGreater(luminance(first[name]), luminance(value), name)
+            else:
+                self.assertEqual(first[name], value, name)
+        # The card stands off the page further than the square one does.
+        self.assertGreater(contrast(first["card"], first["bg"]),
+                           contrast(AS_IT_WAS["card"], AS_IT_WAS["bg"]) + 0.05)
 
 
 class StorageTest(unittest.TestCase):

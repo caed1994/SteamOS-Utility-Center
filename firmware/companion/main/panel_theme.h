@@ -74,6 +74,15 @@ typedef struct {
     uint32_t online, offline;
     /* The curves of the history: the processor, the card and its power. */
     uint32_t curve_cpu, curve_gpu, curve_watts;
+    /* A pale accent on a card, and the words on it. The wide screen puts
+     * the sign of a card on a round tint, and a choice that is on, such as
+     * the profile of the CPU, is a button in the tint. The words are the
+     * accent with a part of the text in them, so that they read on the
+     * tint in each accent. */
+    uint32_t tint, on_tint;
+    /* The orange of a reading that comes near its limit: a hot processor
+     * or a battery that is nearly empty. Red is the limit itself. */
+    uint32_t warn;
 } panel_palette_t;
 
 /* The colours of "theme" in "accent". A theme or an accent outside the

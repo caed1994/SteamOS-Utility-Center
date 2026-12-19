@@ -15,19 +15,38 @@ typedef struct {
     bool slider_knob_in_accent;
     uint32_t red, danger, danger_edge, online, offline;
     uint32_t curve_cpu, curve_gpu, curve_watts;
+    /* The orange of a reading that comes near its limit. */
+    uint32_t warn;
+    /* The part of the accent in its tint, in percent. See panel_palette_t. */
+    uint8_t tint;
 } theme_t;
+
+/* The wide screen of the Elecrow board draws its cards and its buttons
+ * with no border, so a card stands off the page by its face alone. There
+ * the dark card is a little lighter, and its button and its lines with it,
+ * so that each stands off the card as it does on the square screen. */
+#ifdef PANEL_BOARD_P4
+#define DARK_CARD 0x152634
+#define DARK_EDGE 0x2F455A
+#define DARK_BUTTON 0x1E3042
+#else
+#define DARK_CARD 0x111F2B
+#define DARK_EDGE 0x293D51
+#define DARK_BUTTON 0x1B2B3C
+#endif
 
 static const theme_t themes[PANEL_THEMES] = {
     /* The panel as it always was. Each number here was a number in ui.c,
      * and tests/test_panel_theme.py holds them to it. */
     {
         .name = TXT_THEME_DARK,
-        .bg = 0x0C1721, .card = 0x111F2B, .edge = 0x293D51,
-        .text = 0xEDF4FC, .muted = 0xAEC4DE, .button = 0x1B2B3C,
+        .bg = 0x0C1721, .card = DARK_CARD, .edge = DARK_EDGE,
+        .text = 0xEDF4FC, .muted = 0xAEC4DE, .button = DARK_BUTTON,
         .knob = 0xEDF4FC, .knob_edge = 0xEDF4FC, .slider_knob_in_accent = false,
         .red = 0xF06B79, .danger = 0x2C202B, .danger_edge = 0xA54757,
         .online = 0x70C256, .offline = 0x60758A,
         .curve_cpu = 0x49A8F7, .curve_gpu = 0xF5A25D, .curve_watts = 0x70C256,
+        .warn = 0xF7A23B, .tint = 22,
     },
     /* The same page in daylight: white cards on a pale page with the blue
      * cast of the dark one, and the text in the navy of its page. The
@@ -41,6 +60,7 @@ static const theme_t themes[PANEL_THEMES] = {
         .red = 0xC62F3F, .danger = 0xFCECEE, .danger_edge = 0xE6A3AB,
         .online = 0x3A9A4B, .offline = 0x7F8FA0,
         .curve_cpu = 0x1F6FD1, .curve_gpu = 0xC9601A, .curve_watts = 0x2E8B45,
+        .warn = 0xA84D06, .tint = 16,
     },
 };
 
@@ -75,6 +95,21 @@ static const struct {
     {TXT_COLOUR_PURPLE, {{0xA88BF8, 0xA88BF8, ON_DARK}, {0x8350DA, 0x8350DA, 0xFFFFFF}}},
 };
 
+/* "part" percent of the colour "a" over the colour "b". */
+static uint32_t mix(uint32_t a, uint32_t b, unsigned part)
+{
+    uint32_t out = 0;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        unsigned x = a >> shift & 0xFF, y = b >> shift & 0xFF;
+        out |= (uint32_t)((x * part + y * (100 - part) + 50) / 100) << shift;
+    }
+    return out;
+}
+
+/* The part of the text in the words on a tint. The words in the accent
+ * itself do not read on each tint: red on its tint is the least of them. */
+#define ON_TINT_TEXT 30
+
 static int theme_of(int theme)
 {
     return theme >= 0 && theme < PANEL_THEMES ? theme : PANEL_THEME_DARK;
@@ -99,6 +134,9 @@ panel_palette_t panel_palette(int theme, int accent)
         .red = t->red, .danger = t->danger, .danger_edge = t->danger_edge,
         .online = t->online, .offline = t->offline,
         .curve_cpu = t->curve_cpu, .curve_gpu = t->curve_gpu, .curve_watts = t->curve_watts,
+        .tint = mix(tone->face, t->card, t->tint),
+        .on_tint = mix(t->text, tone->words, ON_TINT_TEXT),
+        .warn = t->warn,
     };
 }
 

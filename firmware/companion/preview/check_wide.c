@@ -39,6 +39,7 @@
 // - the sign, the two lines of words and the switch of the sound on one
 //   middle line.
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "lvgl.h"
@@ -362,6 +363,200 @@ static void check_look(void)
     assert(!label(page,panel_text(TXT_PC_USE)));
     check_empty(label(page,panel_text(TXT_PC_OFFLINE)));
 }
+/* A colour of LVGL as panel_theme.h writes one, and the contrast of two
+ * as WCAG 2 counts it. The same as in check_pages.c. */
+static uint32_t rgb_of(lv_color_t colour){return (uint32_t)colour.red<<16|(uint32_t)colour.green<<8|colour.blue;}
+static double channel(unsigned value)
+{
+    double c=value/255.0;
+    return c<=0.04045?c/12.92:pow((c+0.055)/1.055,2.4);
+}
+static double luminance(uint32_t rgb)
+{
+    return 0.2126*channel(rgb>>16&255)+0.7152*channel(rgb>>8&255)+0.0722*channel(rgb&255);
+}
+static double contrast(uint32_t a,uint32_t b)
+{
+    double x=luminance(a)+0.05,y=luminance(b)+0.05;
+    return x>y?x/y:y/x;
+}
+/* The labels under root that do not read on what they stand on, each
+ * printed. The rule of check_pages, which holds the square screen to it:
+ * 4.5, and 3 for the words of 24 px and up. */
+static unsigned unreadable(lv_obj_t *root,const char *where)
+{
+    if(lv_obj_has_flag(root,LV_OBJ_FLAG_HIDDEN))return 0;
+    if(lv_obj_get_style_opa(root,LV_PART_MAIN)<LV_OPA_COVER)return 0;
+    unsigned bad=0;
+    if(lv_obj_check_type(root,&lv_label_class)&&lv_label_get_text(root)[0]){
+        lv_obj_t *under=lv_obj_get_parent(root);
+        while(under&&lv_obj_get_style_bg_opa(under,LV_PART_MAIN)<LV_OPA_90)under=lv_obj_get_parent(under);
+        assert(under);
+        uint32_t words=rgb_of(lv_obj_get_style_text_color_filtered(root,LV_PART_MAIN));
+        uint32_t ground=rgb_of(lv_obj_get_style_bg_color(under,LV_PART_MAIN));
+        const lv_font_t *font=lv_obj_get_style_text_font(root,LV_PART_MAIN);
+        double least=lv_font_get_line_height(font)>=lv_font_get_line_height(&panel_font_24)?3.0:4.5;
+        double seen=contrast(words,ground);
+        if(seen<least){
+            bad++;
+            printf("%s: \"%s\" in #%06X on #%06X reads %.2f, and %.1f is the least\n",where,
+                   lv_label_get_text(root),(unsigned)words,(unsigned)ground,seen,least);
+        }
+    }
+    for(unsigned i=0;i<lv_obj_get_child_count(root);i++)bad+=unreadable(lv_obj_get_child(root,i),where);
+    return bad;
+}
+static bool colour_is(lv_color_t colour,uint32_t rgb){return lv_color_eq(colour,lv_color_hex(rgb));}
+static bool bg_is(lv_obj_t *o,uint32_t rgb){return colour_is(lv_obj_get_style_bg_color(o,0),rgb);}
+static bool words_are(lv_obj_t *o,uint32_t rgb){return colour_is(lv_obj_get_style_text_color(o,0),rgb);}
+/* A state with a value near each limit: a hot processor, a hotter card,
+ * a controller that is nearly flat and one that is flat, a memory and a
+ * VRAM that are nearly full, and a profile of the CPU that is on. */
+static panel_state_t near_limits(void)
+{
+    panel_state_t s={.online=true,.wifi=true,.volume=42,.cpu_temp=85,.gpu_temp=95,.gpu_watts=78,
+                     .gpu_load=87,.vram_used=15ULL<<30,.vram_total=16ULL<<30,
+                     .esp_supply=PANEL_SUPPLY_BATTERY,.esp_battery=15};
+    s.pc.cpu_load=12;s.pc.memory_used=30ULL<<30;s.pc.memory_total=32ULL<<30;
+    static const panel_pad_t pads[]={{"Steam Controller 1",15,false},{"Steam Controller 2",8,false},
+                                     {"PlayStation Controller",8,true},{"8BitDo Ultimate 2C",-1,false}};
+    memcpy(s.pads,pads,sizeof pads);s.pad_count=4;
+    s.cpu_known=s.cpu_here=true;strcpy(s.cpu_profile,"balanced");
+    s.cpu_offers=(uint8_t)((1u<<PANEL_CPU_PROFILES)-1);
+    strcpy(s.host,"FractalMachine");
+    return s;
+}
+/* The look of the wide screen after its modern pass: a round tint under
+ * each sign of a card, a choice that is on in the tint, the name of the
+ * PC in a pill in the head, and the colours of a value near its limit. */
+static void check_modern(void)
+{
+    panel_palette_t colours=panel_palette(0,0);
+    panel_settings_t settings={.brightness=70,.sound_volume=30};
+    panel_ui_create(NULL,NULL,NULL,&settings);
+    panel_state_t state=near_limits();
+    panel_ui_update(&state);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *band=find_band(lv_screen_active());
+    /* The tint: round, under the sign and as wide round it on each side,
+     * and clear of the line under the name. A name of one line has its
+     * middle at the middle of the sign. */
+    static const panel_text_id_t names[]={TXT_PC_AUDIO_NAME,TXT_PC_CONTROL_NAME,TXT_MODE,TXT_DRIVES,TXT_PLAYING,
+                                          TXT_LED_DESKTOP,TXT_LED_GAME,TXT_CPU_TITLE,TXT_CPU_RUNNING};
+    for(unsigned i=0;i<sizeof names/sizeof *names;i++){
+        lv_obj_t *name=label(band,panel_text(names[i])),*card=lv_obj_get_parent(name);
+        int32_t at=(int32_t)lv_obj_get_index(name);
+        lv_obj_t *sign=lv_obj_get_child(card,at-1),*field=lv_obj_get_child(card,at-2);
+        assert(lv_obj_check_type(sign,&lv_image_class));
+        assert(bg_is(field,colours.tint)&&lv_obj_get_style_radius(field,0)==LV_RADIUS_CIRCLE);
+        lv_area_t f=area(field),g=area(sign);
+        assert(lv_area_get_width(&f)==lv_area_get_height(&f)&&lv_area_get_width(&f)>lv_area_get_width(&g));
+        assert(g.x1-f.x1==f.x2-g.x2&&g.y1-f.y1==f.y2-g.y2);
+        for(unsigned j=0;j<lv_obj_get_child_count(card);j++){
+            lv_area_t rule=area(lv_obj_get_child(card,j));
+            if(lv_area_get_height(&rule)==1&&rule.y1>f.y1)assert(rule.y1>=f.y2+4);
+        }
+        assert(area(name).x1-f.x2>=6);
+        if(i>=3)assert(LV_ABS(area(name).y1+area(name).y2-(g.y1+g.y2))<=2);
+    }
+    /* A choice that is on: the tint and words that read on it. One that is
+     * off: a button. */
+    lv_obj_t *on=lv_obj_get_parent(label(band,panel_text(TXT_CPU_BALANCED)));
+    lv_obj_t *off=lv_obj_get_parent(label(band,panel_text(TXT_CPU_POWERSAVE)));
+    assert(bg_is(on,colours.tint)&&words_are(on,colours.on_tint));
+    assert(bg_is(off,colours.button)&&words_are(off,colours.text));
+    /* The pill: the name of the PC, round, in the area that opens the page
+     * of the PC, and with its middle at the middle of the signs of the
+     * controllers. */
+    lv_obj_t *name=label(lv_screen_active(),"FractalMachine");
+    assert(name);
+    lv_obj_t *pill=lv_obj_get_parent(name),*area_of_pc=lv_obj_get_parent(pill);
+    assert(lv_obj_get_style_radius(pill,0)==LV_RADIUS_CIRCLE&&bg_is(pill,colours.button));
+    assert(lv_obj_get_parent(area_of_pc)==lv_screen_active());
+    lv_area_t p=area(pill),room=area(area_of_pc);
+    assert(p.x1>room.x1&&p.x2<room.x2&&p.y1>0&&p.y2<57);
+    assert(p.y1+p.y2==19+19+24-1);
+    lv_obj_t *dot=lv_obj_get_child(pill,0);
+    assert(bg_is(dot,colours.online));
+    assert(area(dot).x2<area(name).x1&&LV_ABS(area(dot).y1+area(dot).y2-(p.y1+p.y2))<=1);
+    assert(LV_ABS(p.x1+lv_obj_get_style_pad_left(pill,0)-area(dot).x1)<=0);
+    assert(LV_ABS(p.x2-lv_obj_get_style_pad_right(pill,0)-area(name).x2)<=1);
+    /* A long name keeps in the area, with dots. */
+    snprintf(state.host,sizeof state.host,"%s","A very long name of a gaming machine at home");
+    panel_ui_update(&state);
+    lv_obj_update_layout(lv_screen_active());
+    assert(area(pill).x2<room.x2&&lv_label_get_long_mode(name)==LV_LABEL_LONG_DOT);
+    state.host[0]=0;panel_ui_update(&state);
+    assert(label(pill,panel_text(TXT_PC_ONLINE_NAME)));
+    state.online=false;panel_ui_update(&state);
+    assert(label(pill,panel_text(TXT_PC_OFFLINE_NAME))&&bg_is(dot,colours.offline));
+    state.wifi=false;panel_ui_update(&state);
+    assert(label(pill,panel_text(TXT_WIFI_OFFLINE_NAME)));
+    assert(!label(lv_screen_active(),panel_text(TXT_PC_ONLINE))&&!label(lv_screen_active(),panel_text(TXT_WIFI_OFFLINE)));
+    /* The colours of a value near its limit, and of one that is not. */
+    state=near_limits();
+    panel_ui_update(&state);
+    assert(words_are(label(lv_screen_active(),"85 °C"),colours.warn));
+    assert(words_are(label(lv_screen_active(),"95 °C"),colours.red));
+    assert(words_are(label(lv_screen_active(),"15 %"),colours.warn));
+    assert(words_are(label(lv_screen_active(),"8 %"),colours.red));
+    state.cpu_temp=84;state.gpu_temp=94;
+    panel_ui_update(&state);
+    assert(words_are(label(lv_screen_active(),"84 °C"),colours.accent_text));
+    assert(words_are(label(lv_screen_active(),"94 °C"),colours.warn));
+    lv_obj_t *vram=label(band,"15.0 / 16.0 GB");
+    assert(vram&&words_are(vram,colours.red));
+    lv_obj_t *bars[3];
+    assert(with_bg(lv_obj_get_parent(vram),8,colours.red,bars,3)==1);
+    panel_ui_pads_open();
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *page=lv_obj_get_child(lv_screen_active(),-1);
+    lv_obj_t *nearly=label(page,"15");
+    assert(words_are(nearly,colours.warn)&&words_are(label(page,"8"),colours.red));
+    lv_obj_t *tile=lv_obj_get_parent(nearly);
+    assert(words_are(label(tile,"%"),colours.warn)&&with_bg(tile,12,colours.warn,bars,3)==1);
+    /* A controller that charges is no warning. */
+    lv_obj_t *charging=label(page,"%" " " LV_SYMBOL_CHARGE);
+    assert(charging&&words_are(charging,colours.accent_text));
+    assert(with_bg(lv_obj_get_parent(charging),12,colours.accent,bars,3)==1);
+    /* The memory of the PC, nearly full, in red, and its load in the
+     * accent. */
+    panel_ui_create(NULL,NULL,NULL,&settings);
+    panel_ui_update(&state);
+    panel_ui_pc_open();
+    lv_obj_update_layout(lv_screen_active());
+    page=lv_obj_get_child(lv_screen_active(),-1);
+    lv_obj_t *load=lv_obj_get_parent(label(page,panel_text(TXT_PC_USE)));
+    lv_obj_t *use[4];
+    assert(with_bg(load,6,colours.red,use,4)==2&&with_bg(load,6,colours.accent,use,4)==2);
+    /* Each label of each screen reads, in each theme and each accent. */
+    unsigned bad=0;
+    for(int theme=0;theme<PANEL_THEMES;theme++)for(int accent=0;accent<PANEL_ACCENTS;accent++){
+        panel_settings_t chosen={.brightness=70,.sound_volume=30,.theme=(panel_theme_t)theme,
+                                 .accent=(panel_accent_t)accent};
+        panel_ui_create(NULL,NULL,NULL,&chosen);
+        state=near_limits();
+        panel_ui_update(&state);
+        char where[64];
+        lv_obj_t *strip=find_band(lv_screen_active());
+        for(int place=0;place<PANEL_PAGES-1;place++){
+            lv_obj_scroll_to_x(strip,place*STEP,LV_ANIM_OFF);
+            lv_obj_update_layout(strip);
+            snprintf(where,sizeof where,"theme %d, accent %d, the band at %d",theme,accent,place);
+            bad+=unreadable(lv_screen_active(),where);
+        }
+        void (*opens[])(void)={panel_ui_settings_open,panel_ui_pads_open,panel_ui_pc_open,panel_ui_self_open};
+        for(unsigned i=0;i<sizeof opens/sizeof *opens;i++){
+            panel_ui_create(NULL,NULL,NULL,&chosen);
+            panel_ui_update(&state);
+            opens[i]();
+            lv_obj_update_layout(lv_screen_active());
+            snprintf(where,sizeof where,"theme %d, accent %d, screen %u",theme,accent,i);
+            bad+=unreadable(lv_screen_active(),where);
+        }
+    }
+    assert(bad==0);
+}
 static void flush(lv_display_t *display,const lv_area_t *a,uint8_t *data){(void)a;(void)data;lv_display_flush_ready(display);}
 static uint8_t pixels[PANEL_SCREEN_W*PANEL_SCREEN_H*4];
 int main(void)
@@ -469,8 +664,10 @@ int main(void)
     assert(check_side(panel_ui_pc_open,&state,true)==4);
     assert(check_side(panel_ui_self_open,&state,false)>=6);
     check_look();
+    check_modern();
     printf("OK: %d places of the band, two pages each, one gap of %d between each two cards, "
            "the time clear of the head, the wait for a buffer on the page of the panel, "
-           "the pages over the start screen in two columns, and the look of the wide screen.\n",checked,GAP);
+           "the pages over the start screen in two columns, and the look of the wide screen, "
+           "with its tints, its pill and its colours near a limit, in each theme and each accent.\n",checked,GAP);
     return 0;
 }
