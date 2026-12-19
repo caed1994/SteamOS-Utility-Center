@@ -426,9 +426,9 @@ static panel_state_t near_limits(void)
     strcpy(s.host,"FractalMachine");
     return s;
 }
-/* The look of the wide screen after its modern pass: a round tint under
- * each sign of a card, a choice that is on in the tint, the name of the
- * PC in a pill in the head, and the colours of a value near its limit. */
+/* The look of the wide screen after its modern pass: a choice that is on
+ * in the tint, the name of the PC in a pill in the head, and the colours
+ * of a value near its limit. */
 static void check_modern(void)
 {
     panel_palette_t colours=panel_palette(0,0);
@@ -438,26 +438,16 @@ static void check_modern(void)
     panel_ui_update(&state);
     lv_obj_update_layout(lv_screen_active());
     lv_obj_t *band=find_band(lv_screen_active());
-    /* The tint: round, under the sign and as wide round it on each side,
-     * and clear of the line under the name. A name of one line has its
-     * middle at the middle of the sign. */
+    /* The sign of a card stands on the card itself, with no round tint
+     * under it: its owner found the tint not good to look at. */
     static const panel_text_id_t names[]={TXT_PC_AUDIO_NAME,TXT_PC_CONTROL_NAME,TXT_MODE,TXT_DRIVES,TXT_PLAYING,
                                           TXT_LED_DESKTOP,TXT_LED_GAME,TXT_CPU_TITLE,TXT_CPU_RUNNING};
     for(unsigned i=0;i<sizeof names/sizeof *names;i++){
-        lv_obj_t *name=label(band,panel_text(names[i])),*card=lv_obj_get_parent(name);
-        int32_t at=(int32_t)lv_obj_get_index(name);
-        lv_obj_t *sign=lv_obj_get_child(card,at-1),*field=lv_obj_get_child(card,at-2);
-        assert(lv_obj_check_type(sign,&lv_image_class));
-        assert(bg_is(field,colours.tint)&&lv_obj_get_style_radius(field,0)==LV_RADIUS_CIRCLE);
-        lv_area_t f=area(field),g=area(sign);
-        assert(lv_area_get_width(&f)==lv_area_get_height(&f)&&lv_area_get_width(&f)>lv_area_get_width(&g));
-        assert(g.x1-f.x1==f.x2-g.x2&&g.y1-f.y1==f.y2-g.y2);
+        lv_obj_t *card=lv_obj_get_parent(label(band,panel_text(names[i])));
         for(unsigned j=0;j<lv_obj_get_child_count(card);j++){
-            lv_area_t rule=area(lv_obj_get_child(card,j));
-            if(lv_area_get_height(&rule)==1&&rule.y1>f.y1)assert(rule.y1>=f.y2+4);
+            lv_obj_t *o=lv_obj_get_child(card,j);
+            assert(lv_obj_check_type(o,&lv_button_class)||!bg_is(o,colours.tint));
         }
-        assert(area(name).x1-f.x2>=6);
-        if(i>=3)assert(LV_ABS(area(name).y1+area(name).y2-(g.y1+g.y2))<=2);
     }
     /* A choice that is on: the tint and words that read on it. One that is
      * off: a button. */
@@ -668,6 +658,6 @@ int main(void)
     printf("OK: %d places of the band, two pages each, one gap of %d between each two cards, "
            "the time clear of the head, the wait for a buffer on the page of the panel, "
            "the pages over the start screen in two columns, and the look of the wide screen, "
-           "with its tints, its pill and its colours near a limit, in each theme and each accent.\n",checked,GAP);
+           "with its tint, its pill and its colours near a limit, in each theme and each accent.\n",checked,GAP);
     return 0;
 }

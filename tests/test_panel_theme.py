@@ -262,13 +262,11 @@ class PaletteTest(unittest.TestCase):
                         self.assertEqual(value, first[name], (theme, accent, name))
 
     def test_a_tint_is_the_accent_made_pale(self):
-        """The round field of the sign of a card, and a choice that is on."""
+        """The face of a choice that is on, on the wide screen."""
         for where, p in self.each():
             # The words of a choice that is on read on it, and the text too.
             self.assertGreaterEqual(contrast(p["on_tint"], p["tint"]), 4.5, where)
             self.assertGreaterEqual(contrast(p["text"], p["tint"]), 7, where)
-            # A sign in the accent stands off its round field.
-            self.assertGreaterEqual(contrast(p["accent_text"], p["tint"]), 3, where)
             # The words of a choice are in the colour of the accent and not
             # in the colour of the text.
             self.assertGreaterEqual(difference(p["on_tint"], p["text"]), 15, where)

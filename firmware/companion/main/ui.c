@@ -95,13 +95,10 @@ static lv_obj_t *wake_button,*wake_what;
 /* The second and third pages. Not in controls[] either: that table is
  * indexed by the action and holds the six on the first page. */
 static lv_obj_t *mode_now,*mode_button,*mode_caption,*playing_name,*achievement_count;
-/* The line under the name of a card. The wide screen has room for the
- * round tint under the sign: see sign_field. */
-#define HEAD_RULE_Y PANEL_WIDE(44,52)
 /* The room of the name on the third page: from under the line below "Now
- * playing" to the line over the achievements. */
-#define NAME_TOP (HEAD_RULE_Y+1)
-#define NAME_ROOM PANEL_WIDE(71,112)
+ * playing" at 44 to the line over the achievements. */
+#define NAME_TOP 45
+#define NAME_ROOM PANEL_WIDE(71,120)
 #define NAME_FONT (&panel_font_26)
 /* Under that line: the name of the achievements and their count, in the
  * middle of the room down to the foot of the card. */
@@ -574,30 +571,11 @@ static lv_obj_t *icon(lv_obj_t *parent,const lv_image_dsc_t *source,int x,int y,
  * has one. The square screen draws each name in the font that it gives
  * and each sign muted. The wide screen draws each name at one size and
  * each sign in the accent colour, so that its cards are of a piece. */
-#ifdef PANEL_BOARD_P4
-/* The round tint under the sign of a card on the wide screen, with 6 px
- * of room round a sign of 24 and 4 round a larger one. The tint is the
- * accent made pale, which is computed once and costs no layer. */
-#define SIGN_ROOM(size) ((size)>24?4:6)
-static void sign_field(lv_obj_t *card,const lv_image_dsc_t *sign,int x,int y)
-{
-    int32_t size=(int32_t)sign->header.w,room=SIGN_ROOM(size);
-    lv_obj_t *o=panel(card,x-room,y-room,size+2*room,size+2*room,TINT,false);
-    lv_obj_set_style_radius(o,LV_RADIUS_CIRCLE,0);
-    lv_obj_remove_flag(o,LV_OBJ_FLAG_CLICKABLE);
-}
-#define SIGN_FIELD(card,sign,x,y) sign_field(card,sign,x,y)
-#else
-#define SIGN_FIELD(card,sign,x,y) ((void)0)
-#endif
 static lv_obj_t *card_name(lv_obj_t *card,const lv_image_dsc_t *sign,int sign_x,int sign_y,
                            panel_text_id_t name,int x,int y,int w,const lv_font_t *font)
 {
     (void)font;
-    if(sign){
-        SIGN_FIELD(card,sign,sign_x,sign_y);
-        icon(card,sign,sign_x,sign_y,PANEL_WIDE(MUTED,ACCENT_TEXT));
-    }
+    if(sign)icon(card,sign,sign_x,sign_y,PANEL_WIDE(MUTED,ACCENT_TEXT));
     return text_at(card,panel_text(name),x,y,w,PANEL_WIDE(font,&panel_font_16),MUTED);
 }
 /* The sign of a card or a page over the words that say it has nothing to
@@ -1145,8 +1123,7 @@ void panel_ui_settings_open(void)
      * until the board showed it, and check_pages holds the two gaps
      * equal. A third row under them holds the switch for a lift. */
     lv_obj_t *display=panel(settings_screen,20,78,440,300,CARD,true);
-    SIGN_FIELD(display,&icon_sun,16,18);
-    icon(display,&icon_sun,16,18,PANEL_WIDE(MUTED,ACCENT_TEXT));
+    icon(display,&icon_sun,16,18,MUTED);
     text_at(display,panel_text(TXT_BRIGHTNESS),62,16,268,&panel_font_18,TEXT);
     brightness_label=text_at(display,"",338,16,88,&panel_font_18,ACCENT_TEXT);
     lv_label_set_text_fmt(brightness_label,"%d %%",local.brightness);
@@ -1207,8 +1184,7 @@ void panel_ui_settings_open(void)
     /* The wide screen holds the display and its colours on the left, and
      * the sound and the three ways to other screens on the right. */
     lv_obj_t *sound=panel(settings_screen,20+SIDE_STEP,PANEL_WIDE(622,78),440,216,CARD,true);
-    SIGN_FIELD(sound,&icon_volume_2,12,12);
-    icon(sound,&icon_volume_2,12,12,PANEL_WIDE(MUTED,ACCENT_TEXT));
+    icon(sound,&icon_volume_2,12,12,MUTED);
     text_at(sound,panel_text(TXT_TONES),70,16,240,&panel_font_18,TEXT);
     text_at(sound,panel_text(TXT_TONES_WHAT),70,44,340,&panel_font_12,MUTED);
     switch_at(sound,358,17,local.touch_tones,tones_changed);
@@ -1405,7 +1381,6 @@ void panel_ui_pads_open(void)
                              440,PAD_CARD_HEIGHT,CARD,true);
         lv_obj_remove_flag(card,LV_OBJ_FLAG_CLICKABLE);
         pad_cards[i]=card;
-        SIGN_FIELD(card,&icon_gamepad_2,18,20);
         icon(card,&icon_gamepad_2,PANEL_WIDE(16,18),PANEL_WIDE(16,20),PANEL_WIDE(MUTED,ACCENT_TEXT));
         /* One line, with the height of one: a label as wide as its text
          * wraps, and the dots of LONG_DOT need the height. */
@@ -2952,8 +2927,8 @@ static void cpu_clicked(lv_event_t *e)
 static void cpu_page(lv_obj_t *page)
 {
     lv_obj_t *card=panel(page,10,0,460,CPU_HIGH,CARD,true);
-    card_name(card,&icon_cpu,14,PANEL_WIDE(14,16),TXT_CPU_TITLE,52,PANEL_WIDE(16,19),380,&panel_font_14);
-    line(card,14,HEAD_RULE_Y,432,1);
+    card_name(card,&icon_cpu,14,PANEL_WIDE(14,20),TXT_CPU_TITLE,52,PANEL_WIDE(16,21),380,&panel_font_14);
+    line(card,14,PANEL_WIDE(44,52),432,1);
     /* The three from the least power to the most, side by side, and the way
      * back to SteamOS under them across the card. */
     for(int p=0;p<PANEL_CPU_STEAMOS;p++)
@@ -2967,8 +2942,8 @@ static void cpu_page(lv_obj_t *page)
     lv_obj_t *now=panel(page,10,CPU_HIGH+CARD_GAP,460,PAGE_H-CPU_HIGH-CARD_GAP,CARD,true);
 #ifdef PANEL_BOARD_P4
     /* A sign and a line under the name, as the card above has. */
-    card_name(now,&icon_zap,14,16,TXT_CPU_RUNNING,52,19,380,&panel_font_14);
-    line(now,14,HEAD_RULE_Y,432,1);
+    card_name(now,&icon_zap,14,20,TXT_CPU_RUNNING,52,21,380,&panel_font_14);
+    line(now,14,52,432,1);
 #define CPU_NOW_X 52
 #else
     text_at(now,panel_text(TXT_CPU_RUNNING),16,12,300,&panel_font_14,MUTED);
@@ -2983,9 +2958,9 @@ static void led_card(lv_obj_t *page,panel_led_mode_t m,int y)
 {
     led_card_t *c=&led_cards[m];
     lv_obj_t *card=panel(page,10,y,460,m==PANEL_LED_DESKTOP?LED_DESKTOP_HIGH:LED_GAME_HIGH,CARD,true);
-    card_name(card,m==PANEL_LED_GAME?&icon_gamepad_2:&icon_monitor,14,LED_LINE_Y-PANEL_WIDE(26,36),
-              m==PANEL_LED_GAME?TXT_LED_GAME:TXT_LED_DESKTOP,52,LED_LINE_Y-PANEL_WIDE(24,33),290,&panel_font_14);
-    c->now=text_at(card,panel_text(TXT_LED_NOW),346,LED_LINE_Y-PANEL_WIDE(24,33),100,&panel_font_14,ACCENT_TEXT);
+    card_name(card,m==PANEL_LED_GAME?&icon_gamepad_2:&icon_monitor,14,LED_LINE_Y-26,
+              m==PANEL_LED_GAME?TXT_LED_GAME:TXT_LED_DESKTOP,52,LED_LINE_Y-PANEL_WIDE(24,25),290,&panel_font_14);
+    c->now=text_at(card,panel_text(TXT_LED_NOW),346,LED_LINE_Y-24,100,&panel_font_14,ACCENT_TEXT);
     lv_obj_set_style_text_align(c->now,LV_TEXT_ALIGN_RIGHT,0);
     lv_obj_add_flag(c->now,LV_OBJ_FLAG_HIDDEN);
     line(card,14,LED_LINE_Y,432,1);
@@ -3671,9 +3646,9 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     mode_caption=text_at(mode_button,"",10,PANEL_WIDE(22,26),188,&panel_font_16,TEXT);
     center_text(mode_caption);
     lv_obj_t *disk_card=panel(page[1],10,MODE_HIGH+12,460,PAGE_H-MODE_HIGH-12,CARD,true);
-    card_name(disk_card,&icon_circuit_board,14,PANEL_WIDE(14,16),TXT_DRIVES,52,PANEL_WIDE(16,19),240,&panel_font_14);
-    line(disk_card,14,HEAD_RULE_Y,432,1);
-    for(int i=0;i<PANEL_DRIVES;i++)drive_row(disk_card,i,PANEL_WIDE(58,72)+i*PANEL_WIDE(46,64));
+    card_name(disk_card,&icon_circuit_board,14,14,TXT_DRIVES,52,PANEL_WIDE(16,15),240,&panel_font_14);
+    line(disk_card,14,44,432,1);
+    for(int i=0;i<PANEL_DRIVES;i++)drive_row(disk_card,i,PANEL_WIDE(58,64)+i*PANEL_WIDE(46,64));
     no_drives=text_at(disk_card,panel_text(TXT_NO_DRIVES),DRIVE_MARGIN,PANEL_WIDE(70,172),DRIVE_BAR_WIDTH,
                       PANEL_WIDE(&panel_font_14,&panel_font_16),MUTED);
 #ifdef PANEL_BOARD_P4
@@ -3685,8 +3660,8 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * the room under it is deliberate: the picture Steam already keeps for
      * every game goes there, and that is a step of its own. */
     lv_obj_t *play_card=panel(page[2],10,0,460,PAGE_H,CARD,true);
-    card_name(play_card,&icon_gamepad_2,14,PANEL_WIDE(14,16),TXT_PLAYING,52,PANEL_WIDE(16,19),240,&panel_font_14);
-    line(play_card,14,HEAD_RULE_Y,432,1);
+    card_name(play_card,&icon_gamepad_2,14,14,TXT_PLAYING,52,PANEL_WIDE(16,15),240,&panel_font_14);
+    line(play_card,14,44,432,1);
     /* The name of the game, in the middle of the room between the two
      * lines. See name_show, which also keeps it to two lines. */
     playing_name=text_at(play_card,"",20,NAME_TOP,420,NAME_FONT,TEXT);
