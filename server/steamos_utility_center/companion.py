@@ -7,7 +7,7 @@ The panel is an ESP32-S3 with a 4 inch touch screen on the wall. It has no
 cable to this machine. It asks over the network every three seconds, and it
 sends a press as a second request. firmware/companion holds its side.
 
-This service answers five paths and nothing else:
+This service answers six paths and nothing else:
 
     GET  /v1/status     the controllers, the audio and the sensors
     POST /v1/action     one of the named presses, Cooling Boost among them
@@ -16,6 +16,7 @@ This service answers five paths and nothing else:
                         brightness of the desktop scenes
     POST /v1/cpu        the energy profile of the CPU
     GET  /v1/firmware   the firmware of the panel, for its update
+    GET  /v1/art/<id>   the picture that Steam keeps for a game
 
 It runs in the session of the desktop user and never as root. That is not a
 limitation to work around, it is the design: `systemctl suspend` and `wpctl`
@@ -452,6 +453,10 @@ def image_stamp(where):
 # panel checks the SHA-256 of what it downloaded against the offer before it
 # boots it. See firmware/companion/main/panel_update.c.
 FIRMWARE_PATH = "/v1/firmware"
+
+# The header picture of a game, by its number. The status names the game
+# that runs in "art" when it has a picture. See steamapps.art_path.
+ART_PATH = re.compile(r"^/v1/art/([0-9]{1,10})$")
 # esp_app_desc_t, which an ESP-IDF image carries after its header of 24
 # bytes and the header of its first segment of 8. Its version is the
 # PROJECT_VER of the build, "61-1eec536", at 16 bytes into it.
@@ -1132,6 +1137,9 @@ def status(address=None, token=None, offer=None):
         # {"achieved": 49, "total": 60}, or None for no game and for a
         # game with nothing to count. See steamapps.achievements.
         "achievements": steamapps.now_playing_achievements(),
+        # The number of the game that runs, for GET /v1/art/<number>, or
+        # None for no game and for a game with no picture.
+        "art": steamapps.now_playing_art(),
         "drives": drives()[:PANEL_DRIVES],
         "pc": pc(address),
         # The two effects of the LED bar for its page, and the colour and
@@ -1631,7 +1639,32 @@ def make_handler(token, nonces=None, offer=None, pair=None):
                                          secret.value, self.offer()))
             if self.path == FIRMWARE_PATH:
                 return self.send_firmware()
+            art = ART_PATH.match(self.path)
+            if art:
+                return self.send_art(int(art.group(1)))
             self.reply(404, {"error": "not found"})
+
+        def send_art(self, appid):
+            """The header picture of that game, as Steam keeps it.
+
+            The panel decodes it once for each game. A file that is not a
+            JPEG or that is too large is not sent: see steamapps.art_path.
+            """
+            path = steamapps.art_path(appid)
+            try:
+                with open(path or "", "rb") as handle:
+                    picture = handle.read(steamapps.ART_LIMIT + 1)
+            except OSError:
+                return self.reply(404, {"error": "no picture"})
+            if len(picture) > steamapps.ART_LIMIT:
+                return self.reply(404, {"error": "no picture"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(picture)))
+            self.send_header(NONCE_HEADER, nonces.issue())
+            self.end_headers()
+            self.wfile.write(picture)
 
         def send_firmware(self):
             """The image of the offer, as it is on the disk.

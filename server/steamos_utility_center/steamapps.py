@@ -361,3 +361,63 @@ def now_playing_achievements(root=PROC, home=None, live=None):
     if counts is None:
         return None
     return {"achieved": counts[0], "total": counts[1]}
+
+
+# The picture that the library of the Steam client shows for a game: the
+# wide header, 460 x 215 pixels in a JPEG. The client keeps it in its cache
+# of the library in one of three places. A client of 2024 or later keeps a
+# directory for each game, and can put the header into a subdirectory of
+# that. An older client keeps one flat file for each game.
+LIBRARY_CACHE = os.path.join("appcache", "librarycache")
+ART_NAME = "header.jpg"
+
+# A header is tens of kilobytes. The panel keeps the picture in memory, so
+# a file past this limit is not sent.
+ART_LIMIT = 300 * 1024
+
+# Each JPEG file starts with these bytes.
+JPEG_START = b"\xff\xd8\xff"
+
+
+def _is_art(path):
+    """True for a JPEG file that is not empty and not past ART_LIMIT."""
+    try:
+        if not 0 < os.path.getsize(path) <= ART_LIMIT:
+            return False
+        with open(path, "rb") as handle:
+            return handle.read(len(JPEG_START)) == JPEG_START
+    except OSError:
+        return False
+
+
+def art_path(appid, home=None):
+    """The path of the header picture of that game, or None."""
+    if appid is None:
+        return None
+    home = os.path.expanduser("~") if home is None else home
+    for root in STEAM_ROOTS:
+        cache = os.path.join(home, root, LIBRARY_CACHE)
+        directory = os.path.join(cache, str(appid))
+        found = [os.path.join(directory, ART_NAME)]
+        # The newest subdirectory first, because the client keeps the
+        # picture that it got last.
+        found += sorted(glob.glob(os.path.join(directory, "*", ART_NAME)),
+                        key=_modified, reverse=True)
+        found.append(os.path.join(cache, "%d_%s" % (appid, ART_NAME)))
+        for path in found:
+            if _is_art(path):
+                return path
+    return None
+
+
+def _modified(path):
+    try:
+        return os.path.getmtime(path)
+    except OSError:
+        return 0
+
+
+def now_playing_art(root=PROC, home=None):
+    """The number of the game that runs if it has a picture, or None."""
+    appid = running_appid(root)
+    return appid if art_path(appid, home=home) else None

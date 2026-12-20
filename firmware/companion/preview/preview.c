@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 caed1994
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "lvgl.h"
 #include "ui.h"
@@ -188,9 +189,20 @@ int main(int argc,char **argv)
     }
     /* The third page, with a game on it and its achievements under the
      * name. */
-    if(argc>2&&strcmp(argv[2],"playing")==0){
+    if(argc>2&&strncmp(argv[2],"playing",7)==0){
         strcpy(s.playing,"DragonSword : Awakening");
         s.achievements_done=49;s.achievements_total=60;
+    }
+    /* "playing-art" with the picture of the game: a test picture of this
+     * repository, and not one of Steam. */
+    if(argc>2&&strcmp(argv[2],"playing-art")==0){
+        FILE *art=fopen("firmware/companion/preview/art-test.jpg","rb");
+        if(!art){fprintf(stderr,"Run this from the root of the repository.\n");return 1;}
+        uint8_t *bytes=malloc(1<<16);
+        size_t size=fread(bytes,1,1<<16,art);
+        fclose(art);
+        panel_ui_art(570,bytes,size);
+        s.art=570;
     }
     /* The fourth page, on a Wednesday at 18:42, with a timer of 25
      * minutes set. "timer" has it running for 90 seconds, "alarm" has it
@@ -202,7 +214,7 @@ int main(int argc,char **argv)
         s.clock_set=true;s.hour=18;s.minute=42;s.weekday=3;s.day=1;s.month=10;
     }
     panel_ui_update(&s);
-    if(argc>2&&strcmp(argv[2],"playing")==0){
+    if(argc>2&&strncmp(argv[2],"playing",7)==0){
         lv_obj_t *band=band_in(lv_screen_active());
         if(band){
             lv_obj_update_layout(band);

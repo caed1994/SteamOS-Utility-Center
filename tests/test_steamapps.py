@@ -150,3 +150,67 @@ class NowPlayingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArtTest(unittest.TestCase):
+    """The header picture of a game, in each place the client keeps it."""
+
+    PICTURE = steamapps.JPEG_START + b"\xe0" + b"\0" * 100
+
+    def put(self, home, relative, data=None):
+        path = os.path.join(home, ".local", "share", "Steam", "appcache",
+                            "librarycache", relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(self.PICTURE if data is None else data)
+        return path
+
+    def test_a_directory_for_each_game(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = self.put(home, os.path.join("570", "header.jpg"))
+            self.assertEqual(steamapps.art_path(570, home=home), path)
+
+    def test_the_newest_subdirectory_of_a_game(self):
+        with tempfile.TemporaryDirectory() as home:
+            old = self.put(home, os.path.join("570", "aaa", "header.jpg"))
+            new = self.put(home, os.path.join("570", "bbb", "header.jpg"))
+            os.utime(old, (1000, 1000))
+            os.utime(new, (2000, 2000))
+            self.assertEqual(steamapps.art_path(570, home=home), new)
+
+    def test_the_flat_file_of_an_older_client(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = self.put(home, "570_header.jpg")
+            self.assertEqual(steamapps.art_path(570, home=home), path)
+
+    def test_no_picture_for_another_game(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.put(home, os.path.join("570", "header.jpg"))
+            self.assertIsNone(steamapps.art_path(730, home=home))
+            self.assertIsNone(steamapps.art_path(None, home=home))
+
+    def test_a_file_that_is_no_jpeg_is_not_a_picture(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.put(home, os.path.join("570", "header.jpg"), b"<html>")
+            self.assertIsNone(steamapps.art_path(570, home=home))
+
+    def test_an_empty_or_too_large_file_is_not_a_picture(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.put(home, os.path.join("570", "header.jpg"), b"")
+            self.assertIsNone(steamapps.art_path(570, home=home))
+            large = self.PICTURE + b"\0" * steamapps.ART_LIMIT
+            self.put(home, os.path.join("570", "header.jpg"), large)
+            self.assertIsNone(steamapps.art_path(570, home=home))
+            limit = self.PICTURE + b"\0" * (steamapps.ART_LIMIT -
+                                            len(self.PICTURE))
+            self.put(home, os.path.join("570", "header.jpg"), limit)
+            self.assertIsNotNone(steamapps.art_path(570, home=home))
+
+    def test_the_game_that_runs_with_its_picture(self):
+        with tempfile.TemporaryDirectory() as where:
+            with tempfile.TemporaryDirectory() as home:
+                fake_proc(where, [(41, "reaper", ["reaper", "SteamLaunch",
+                                                  "AppId=570", "--"])])
+                self.assertIsNone(steamapps.now_playing_art(where, home))
+                self.put(home, os.path.join("570", "header.jpg"))
+                self.assertEqual(steamapps.now_playing_art(where, home), 570)

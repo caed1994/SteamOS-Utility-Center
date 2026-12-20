@@ -626,6 +626,120 @@ static void check_modern(void)
 }
 static void flush(lv_display_t *display,const lv_area_t *a,uint8_t *data){(void)a;(void)data;lv_display_flush_ready(display);}
 static uint8_t pixels[PANEL_SCREEN_W*PANEL_SCREEN_H*4];
+/* A copy of a test picture of this directory, as main.c gives one. */
+static uint8_t *picture(const char *name,size_t *size)
+{
+    char path[160];
+    snprintf(path,sizeof path,"firmware/companion/preview/%s",name);
+    FILE *f=fopen(path,"rb");
+    assert(f);
+    uint8_t *bytes=malloc(1<<16);
+    *size=fread(bytes,1,1<<16,f);
+    fclose(f);
+    assert(*size>0&&*size<(1<<16));
+    return bytes;
+}
+/* The image on the card of the game, or NULL where none shows. */
+static lv_obj_t *art_on(lv_obj_t *card)
+{
+    for(unsigned i=0;i<lv_obj_get_child_count(card);i++){
+        lv_obj_t *o=lv_obj_get_child(card,i);
+        if(lv_obj_check_type(o,&lv_image_class)&&!lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN))return o;
+    }
+    return NULL;
+}
+static uint32_t art_pixel(lv_obj_t *image,int x,int y)
+{
+    const lv_image_dsc_t *dsc=lv_image_get_src(image);
+    assert(dsc&&dsc->header.cf==LV_COLOR_FORMAT_RGB565&&dsc->header.w==460&&dsc->header.h==215);
+    uint16_t p=((const uint16_t *)dsc->data)[y*460+x];
+    return (uint32_t)(((p>>11)&0x1F)<<19|((p>>5)&0x3F)<<10|(p&0x1F)<<3);
+}
+/* The mean difference of two pictures in each colour, 0 to 255. */
+static double art_apart(lv_obj_t *image,const uint32_t *other)
+{
+    double sum=0;
+    for(int y=0;y<215;y++)for(int x=0;x<460;x++){
+        uint32_t p=art_pixel(image,x,y),q=other[y*460+x];
+        for(int shift=0;shift<24;shift+=8)sum+=abs((int)((p>>shift)&0xFF)-(int)((q>>shift)&0xFF));
+    }
+    return sum/(460.0*215*3);
+}
+static bool near_rgb(uint32_t a,uint32_t b,int room)
+{
+    for(int shift=0;shift<24;shift+=8)
+        if(abs((int)((a>>shift)&0xFF)-(int)((b>>shift)&0xFF))>room)return false;
+    return true;
+}
+/* The picture of a game at the top of its card: in place of the name of
+ * the card, as wide as the card, with the round of the card and the name
+ * and the achievements under it. Only for the game that runs, and none
+ * for a picture that does not decode. */
+static void check_art(void)
+{
+    panel_settings_t settings={.brightness=70,.sound_volume=30};
+    panel_ui_create(NULL,NULL,NULL,&settings);
+    panel_state_t state=near_limits();
+    strcpy(state.playing,"A game with a picture");
+    state.achievements_done=49;state.achievements_total=60;
+    state.art=570;
+    panel_ui_update(&state);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *band=find_band(lv_screen_active());
+    lv_obj_t *name=label(band,"A game with a picture");
+    lv_obj_t *card=lv_obj_get_parent(name);
+    lv_obj_t *count=label(card,"49 / 60");
+    lv_area_t before=area(name);
+    assert(!art_on(card)&&label(card,panel_text(TXT_PLAYING)));
+    size_t size;
+    uint8_t *bytes=picture("art-test.jpg",&size);
+    panel_ui_art(570,bytes,size);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *image=art_on(card);
+    assert(image&&!label(card,panel_text(TXT_PLAYING)));
+    lv_area_t c=area(card),a=area(image),n=area(name),k=area(count);
+    assert(a.x1==c.x1&&a.x2==c.x2&&a.y1==c.y1&&a.y2-a.y1+1==215);
+    assert(n.y1>a.y2&&n.y1<before.y1+215&&k.y2<c.y2);
+    assert(lv_obj_get_style_border_post(card,0));
+    /* The colours of the picture, and the colour behind the card in its
+     * two upper corners. */
+    panel_palette_t colours=panel_palette(0,0);
+    assert(near_rgb(art_pixel(image,360,60),0xFAA93D,8));
+    assert(near_rgb(art_pixel(image,0,0),colours.bg,8)&&near_rgb(art_pixel(image,459,0),colours.bg,8));
+    assert(!near_rgb(art_pixel(image,0,214),colours.bg,8));
+    static uint32_t first[460*215];
+    for(int y=0;y<215;y++)for(int x=0;x<460;x++)first[y*460+x]=art_pixel(image,x,y);
+    /* Another game, no PC, and the game again. */
+    state.art=571;panel_ui_update(&state);
+    assert(!art_on(card)&&label(card,panel_text(TXT_PLAYING)));
+    state.art=570;state.online=false;panel_ui_update(&state);
+    assert(!art_on(card));
+    state.online=true;panel_ui_update(&state);
+    assert(art_on(card));
+    /* A picture twice the size is halved. */
+    bytes=picture("art-test-large.jpg",&size);
+    panel_ui_art(570,bytes,size);
+    assert(art_on(card)&&near_rgb(art_pixel(art_on(card),360,60),0xFAA93D,12));
+    assert(art_apart(art_on(card),first)<4);
+    /* Another theme decodes the picture again, behind the new card. */
+    settings.theme=PANEL_THEME_LIGHT;
+    panel_ui_create(NULL,NULL,NULL,&settings);
+    panel_ui_update(&state);
+    lv_obj_update_layout(lv_screen_active());
+    card=lv_obj_get_parent(label(find_band(lv_screen_active()),"A game with a picture"));
+    image=art_on(card);
+    assert(image&&near_rgb(art_pixel(image,0,0),panel_palette(PANEL_THEME_LIGHT,0).bg,8));
+    /* A part of a picture and bytes that are no picture: no picture. */
+    bytes=picture("art-test.jpg",&size);
+    panel_ui_art(570,bytes,size/2);
+    assert(!art_on(card)&&label(card,panel_text(TXT_PLAYING)));
+    bytes=malloc(64);
+    memset(bytes,0x5A,64);
+    panel_ui_art(570,bytes,64);
+    assert(!art_on(card));
+    panel_ui_art(570,malloc(1),0);
+    assert(!art_on(card));
+}
 /* Time goes on by "ms", and each animation takes its step. */
 static void steps(int ms){for(int i=0;i<ms;i+=10){lv_tick_inc(10);lv_anim_refr_now();}}
 static int number_of(lv_obj_t *o){return atoi(lv_label_get_text(o));}
@@ -789,10 +903,11 @@ int main(void)
     check_look();
     check_modern();
     check_glide();
+    check_art();
     printf("OK: %d places of the band, two pages each, one gap of %d between each two cards, "
            "the time clear of the head, the wait for a buffer on the page of the panel, "
            "the pages over the start screen in two columns, and the look of the wide screen, "
            "with its tint, its pills, its units, its greyed buttons and its colours near a limit, in each theme and each accent, "
-           "and bars and numbers that glide to a new value.\n",checked,GAP);
+           "bars and numbers that glide to a new value, and the picture of the game on its card.\n",checked,GAP);
     return 0;
 }

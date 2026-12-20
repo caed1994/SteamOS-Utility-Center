@@ -67,6 +67,9 @@ CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=n
 # of build 9 put 15 ms of each frame of a swipe into the walk over the
 # objects. This costs 8 bytes for each object.
 CONFIG_LV_OBJ_STYLE_CACHE=y
+# The JPEG decoder of LVGL, for the picture of a game on the card of the
+# game. ui.c calls tjpgd.c once for each picture.
+CONFIG_LV_USE_TJPGD=y
 CONFIG_LV_FONT_MONTSERRAT_12=y
 CONFIG_LV_FONT_MONTSERRAT_16=y
 CONFIG_LV_FONT_MONTSERRAT_18=y

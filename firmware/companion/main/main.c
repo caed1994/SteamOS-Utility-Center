@@ -107,6 +107,13 @@ static QueueHandle_t actions;
 static QueueHandle_t sounds;
 static SemaphoreHandle_t lock;
 static panel_state_t state;
+#ifdef PANEL_BOARD_P4
+/* The picture of a game for the screen, and its game, under the lock. See
+ * art_fetch. */
+static uint8_t *art_ready;
+static size_t art_ready_size;
+static uint32_t art_ready_id;
+#endif
 /* The frames in movement for the health line, under lock as state is.
  * Beside the state and not in it: see the end of panel_state_t. */
 static panel_frame_stats_t health_frames;
@@ -549,7 +556,18 @@ static void ui_tick(lv_timer_t *timer)
     panel_frame_stats_t frames;
     panel_frames_stats(&panel_frames,&frames);
     panel_state_t copy;
-    xSemaphoreTake(lock,portMAX_DELAY); health_frames=frames; copy=state; xSemaphoreGive(lock);
+    xSemaphoreTake(lock,portMAX_DELAY); health_frames=frames; copy=state;
+#ifdef PANEL_BOARD_P4
+    uint8_t *picture=art_ready;
+    size_t picture_size=art_ready_size;
+    uint32_t picture_of=art_ready_id;
+    art_ready=NULL;
+#endif
+    xSemaphoreGive(lock);
+#ifdef PANEL_BOARD_P4
+    // The screen keeps the bytes and frees them. See panel_ui_art.
+    if(picture)panel_ui_art(picture_of,picture,picture_size);
+#endif
     if(due)panel_ui_history_tick(&copy,now_ms);
     if(atomic_load(&display_asleep))return;
     /* The time of day, read here and not kept in state: it is the clock of
@@ -892,6 +910,90 @@ static void offer_read(const cJSON *firmware)
     snprintf(state.update.offered,sizeof state.update.offered,"%s",now);
     xSemaphoreGive(lock);
 }
+#ifdef PANEL_BOARD_P4
+/* The picture of the game that runs, from GET /v1/art/<number>: a JPEG of
+ * tens of kilobytes. ART_LIMIT is the limit of the service. The network
+ * task fetches it once for each game, and ui_tick gives it to the screen.
+ * A game whose picture fails ART_TRIES times in a row has none until
+ * another game runs. */
+#define ART_LIMIT (300*1024)
+#define ART_TRIES 3
+typedef struct { uint8_t *data; size_t length; bool overflow; } art_buffer_t;
+/* The network task alone writes and reads these. */
+static uint32_t art_fetched,art_trying;
+static int art_failures;
+
+static esp_err_t collect_art(esp_http_client_event_t *event)
+{
+    if (event->event_id==HTTP_EVENT_ON_HEADER) {
+        remember_nonce(event);
+        return ESP_OK;
+    }
+    if (event->event_id==HTTP_EVENT_ON_DATA) {
+        art_buffer_t *out=event->user_data;
+        if (event->data_len<0 || out->length+(size_t)event->data_len>ART_LIMIT) {
+            out->overflow=true;
+            return ESP_FAIL;
+        }
+        memcpy(out->data+out->length,event->data,event->data_len);
+        out->length+=event->data_len;
+    }
+    return ESP_OK;
+}
+
+static int art_attempt(const char *path, art_buffer_t *out)
+{
+    char url[224], auth[PANEL_AUTH_HEX];
+    out->length=0;
+    out->overflow=false;
+    snprintf(url,sizeof(url),"%s%s",config.server,path);
+    esp_http_client_config_t cfg={.url=url,.timeout_ms=PANEL_ASK_MS,.event_handler=collect_art,.user_data=out,.disable_auto_redirect=true};
+    esp_http_client_handle_t client=esp_http_client_init(&cfg);
+    if (!client) return 0;
+    if (panel_auth_sign(config.token,"GET",path,panel_nonce,"",0,auth)) {
+        esp_http_client_set_header(client,PANEL_NONCE_HEADER,panel_nonce);
+        esp_http_client_set_header(client,PANEL_AUTH_HEADER,auth);
+    }
+    esp_err_t err=esp_http_client_perform(client);
+    int status=esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    // A 401 is an answer: see attempt.
+    return out->overflow ? 0 : err==ESP_OK || status==401 ? status : 0;
+}
+
+/* The picture of the game that the last status names, once. */
+static void art_fetch(void)
+{
+    xSemaphoreTake(lock,portMAX_DELAY);
+    uint32_t wanted=state.online ? state.art : 0;
+    xSemaphoreGive(lock);
+    if (!wanted || wanted==art_fetched) return;
+    if (wanted!=art_trying) { art_trying=wanted; art_failures=0; }
+    art_buffer_t got={.data=panel_psram_calloc(1,ART_LIMIT)};
+    if (!got.data) return;
+    char path[32];
+    snprintf(path,sizeof(path),"/v1/art/%lu",(unsigned long)wanted);
+    int code=art_attempt(path,&got);
+    if (code==401) code=art_attempt(path,&got);
+    uint8_t *bytes=code==200 && got.length>0 ? panel_psram_calloc(1,got.length) : NULL;
+    if (bytes) {
+        memcpy(bytes,got.data,got.length);
+        xSemaphoreTake(lock,portMAX_DELAY);
+        free(art_ready);
+        art_ready=bytes;
+        art_ready_size=got.length;
+        art_ready_id=wanted;
+        xSemaphoreGive(lock);
+        art_fetched=wanted;
+        ESP_LOGI("panel_art","The picture of game %lu: %u bytes",(unsigned long)wanted,(unsigned)got.length);
+    } else if (++art_failures>=ART_TRIES) {
+        art_fetched=wanted;
+        ESP_LOGW("panel_art","No picture of game %lu: the PC answers %d",(unsigned long)wanted,code);
+    }
+    free(got.data);
+}
+#endif
+
 // A request, and the status out of the answer to a GET. A body makes it a
 // POST, whose answer is its code alone.
 static int request(const char *path, const char *body, int wait_ms)
@@ -1010,6 +1112,11 @@ static int request(const char *path, const char *body, int wait_ms)
         &&of->valueint>0&&got->valueint>=0&&got->valueint<=of->valueint;
     state.achievements_done=counts?got->valueint:0;
     state.achievements_total=counts?of->valueint:0;
+    /* The number of the game whose picture the PC offers, for
+     * art_fetch. */
+    cJSON *picture=cJSON_GetObjectItemCaseSensitive(root,"art");
+    state.art=cJSON_IsNumber(picture)&&picture->valuedouble>=1&&picture->valuedouble<=4294967295.0
+        ?(uint32_t)picture->valuedouble:0;
     state.drive_count=0;
     if(cJSON_IsArray(drives)){
         cJSON *one=NULL;
@@ -1933,6 +2040,9 @@ static void network_task(void *arg)
                 else
                     ESP_LOGW("panel_pc","The PC answers %d",code);
             }
+#ifdef PANEL_BOARD_P4
+            if (code==200) art_fetch();
+#endif
         }
     }
 }

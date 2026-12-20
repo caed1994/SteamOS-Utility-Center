@@ -27,6 +27,9 @@
 #define LV_FONT_MONTSERRAT_26 1
 #define LV_FONT_MONTSERRAT_32 1
 #define LV_FONT_DEFAULT &lv_font_montserrat_16
+// The JPEG decoder, for the picture of a game on the wide screen. ui.c
+// calls tjpgd.c of LVGL itself. sdkconfig.defaults of the P4 sets the same.
+#define LV_USE_TJPGD 1
 #define LV_BUILD_EXAMPLES 0
 #define LV_BUILD_DEMOS 0
 // The log.

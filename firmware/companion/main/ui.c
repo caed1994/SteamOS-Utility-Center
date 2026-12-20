@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdarg.h>
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -16,6 +17,10 @@
 #include "panel_fonts.h"
 #include "panel_update.h"
 #include "panel_screen.h"
+#ifdef PANEL_BOARD_P4
+#include "src/libs/tjpgd/tjpgd.h"
+#include "src/misc/cache/instance/lv_image_cache.h"
+#endif
 
 /* The colours of the theme and the accent somebody chose: see
  * panel_theme.h. panel_ui_create takes them before it builds anything, and
@@ -95,11 +100,29 @@ static lv_obj_t *wake_button,*wake_what;
 /* The second and third pages. Not in controls[] either: that table is
  * indexed by the action and holds the six on the first page. */
 static lv_obj_t *mode_now,*mode_button,*mode_caption,*playing_name,*achievement_count;
+#ifdef PANEL_BOARD_P4
+/* The card of the game, its name box, its picture, and the line and the
+ * name of the achievements, which move under the picture. */
+static lv_obj_t *play_box,*play_head,*art_image,*achievements_rule,*achievements_said;
+static bool art_on,art_good;
+static bool art_decode(void);
+static void art_show(void);
+#endif
 /* The room of the name on the third page: from under the line below "Now
  * playing" at 44 to the line over the achievements. */
 #define NAME_TOP 45
 #define NAME_ROOM PANEL_WIDE(71,120)
 #define NAME_FONT (&panel_font_26)
+#ifdef PANEL_BOARD_P4
+/* The wide screen moves the name under the picture of the game. See
+ * art_layout. */
+static int32_t name_top=NAME_TOP,name_room=NAME_ROOM;
+#define NAME_AT name_top
+#define NAME_SPACE name_room
+#else
+#define NAME_AT NAME_TOP
+#define NAME_SPACE NAME_ROOM
+#endif
 /* Under that line: the name of the achievements and their count, in the
  * middle of the room down to the foot of the card. */
 #define ACHIEVEMENTS_Y PANEL_WIDE(160,236)
@@ -3648,6 +3671,9 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     cpu_running=NULL;cpu_driver_line=NULL;cpu_note=NULL;cpu_wanted=-1;cpu_refused=false;
     playing_name=NULL;achievement_count=NULL;no_drives=NULL;esp_power=NULL;wifi_mark=NULL;
 #ifdef PANEL_BOARD_P4
+    play_box=NULL;play_head=NULL;art_image=NULL;achievements_rule=NULL;achievements_said=NULL;art_on=false;
+#endif
+#ifdef PANEL_BOARD_P4
     sensor_bars[0]=sensor_bars[1]=NULL;
     page_dots=NULL;
     for(int i=0;i<PANEL_PAGES;i++)page_dot[i]=NULL;
@@ -3870,8 +3896,28 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * the room under it is deliberate: the picture Steam already keeps for
      * every game goes there, and that is a step of its own. */
     lv_obj_t *play_card=panel(page[2],10,0,460,PAGE_H,CARD,true);
+#ifdef PANEL_BOARD_P4
+    /* The name of the card in a box of its own, because the picture of
+     * the game takes its place. See art_layout. */
+    play_box=play_card;
+    play_head=lv_obj_create(play_card);
+    lv_obj_remove_style_all(play_head);
+    lv_obj_set_size(play_head,460,45);
+    lv_obj_remove_flag(play_head,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(play_head,LV_OBJ_FLAG_SCROLLABLE);
+    card_name(play_head,&icon_gamepad_2,14,14,TXT_PLAYING,52,PANEL_WIDE(16,15),240,&panel_font_14);
+    line(play_head,14,44,432,1);
+    art_image=lv_image_create(play_card);
+    /* On the edge of the card, and not on the edge of its content. */
+    int32_t edge=lv_obj_get_style_border_width(play_card,LV_PART_MAIN);
+    lv_obj_set_pos(art_image,-edge,-edge);
+    lv_obj_remove_flag(art_image,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(art_image,LV_OBJ_FLAG_HIDDEN);
+    name_top=NAME_TOP;name_room=NAME_ROOM;
+#else
     card_name(play_card,&icon_gamepad_2,14,14,TXT_PLAYING,52,PANEL_WIDE(16,15),240,&panel_font_14);
     line(play_card,14,44,432,1);
+#endif
     /* The name of the game, in the middle of the room between the two
      * lines. See name_show, which also keeps it to two lines. */
     playing_name=text_at(play_card,"",20,NAME_TOP,420,NAME_FONT,TEXT);
@@ -3889,10 +3935,19 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * font is one of this firmware's own, with only the glyphs a count
      * needs. See panel_count_font.c. */
     line(play_card,14,NAME_TOP+NAME_ROOM,432,1);
-    center_text(text_at(play_card,panel_text(PANEL_WIDE(TXT_ACHIEVEMENTS,TXT_ACHIEVEMENTS_NAME)),20,ACHIEVEMENTS_Y,420,
-                        &panel_font_20,MUTED));
+    lv_obj_t *achievements_name=text_at(play_card,panel_text(PANEL_WIDE(TXT_ACHIEVEMENTS,TXT_ACHIEVEMENTS_NAME)),20,
+                                        ACHIEVEMENTS_Y,420,&panel_font_20,MUTED);
+    center_text(achievements_name);
     achievement_count=text_at(play_card,"--",20,ACHIEVEMENTS_Y+36,420,&panel_count_font,TEXT);
     center_text(achievement_count);
+#ifdef PANEL_BOARD_P4
+    achievements_rule=lv_obj_get_child(play_card,-3);
+    achievements_said=achievements_name;
+    art_good=art_decode();
+    art_show();
+#else
+    (void)achievements_name;
+#endif
     /* The fourth page: the time of day, and a timer under it.
      *
      * The digits of the clock are Montserrat Medium at 96, one more font of
@@ -4157,6 +4212,150 @@ static void say_size(char *out,size_t room,uint64_t bytes)
     if(gib<100.0)snprintf(out,room,"%.1f GB",gib);
     else snprintf(out,room,"%.0f GB",gib);
 }
+#ifdef PANEL_BOARD_P4
+/* The picture of the game: the wide header that Steam keeps for it, 460 x
+ * 215, over the whole width of its card and in place of the name of the
+ * card. A picture of twice that size is halved, a larger one is cut to
+ * that size round its middle, and a smaller one is not shown.
+ *
+ * The decoder is the one in LVGL (tjpgd.c), once for each picture and
+ * each theme, into pixels of the panel in PSRAM. The two upper corners
+ * take the round of the card in those pixels, so that each frame draws
+ * the picture as a plain copy, with no mask. */
+#define ART_W 460
+#define ART_H 215
+/* The room of the name under the picture, and the achievements under the
+ * line below it. */
+#define ART_NAME_ROOM 64
+#define ART_ACHIEVEMENTS_Y (ART_H+ART_NAME_ROOM+12)
+/* A picture past this size takes too long to decode on the panel. */
+#define ART_LARGEST 4
+/* The work memory of the decoder: about 3.5 KB at JD_SZBUF 512. */
+#define ART_POOL 8192
+static uint8_t *art_jpeg;
+static size_t art_jpeg_size;
+static uint32_t art_id;
+static uint16_t *art_pixels;
+static lv_image_dsc_t art_dsc;
+typedef struct {
+    const uint8_t *data;
+    size_t size,at;
+    int halve;
+    int32_t left,top;
+} art_read_t;
+static size_t art_in(JDEC *jd,uint8_t *into,size_t want)
+{
+    art_read_t *read=jd->device;
+    size_t n=read->size-read->at<want?read->size-read->at:want;
+    if(into)memcpy(into,read->data+read->at,n);
+    read->at+=n;
+    return n;
+}
+static uint16_t rgb565(unsigned r,unsigned g,unsigned b){return (uint16_t)(((r&0xF8)<<8)|((g&0xFC)<<3)|(b>>3));}
+/* One block from the decoder, with three bytes for each pixel in the
+ * order blue, green, red, into the pixels of the card: halved where the
+ * picture is twice the size, and cut round its middle. */
+static int art_out(JDEC *jd,void *bitmap,JRECT *rect)
+{
+    art_read_t *read=jd->device;
+    const uint8_t *rgb=bitmap;
+    int w=rect->right-rect->left+1,step=1<<read->halve;
+    for(int y=rect->top;y+step-1<=rect->bottom;y+=step){
+        int32_t to_y=(y>>read->halve)-read->top;
+        if(to_y<0||to_y>=ART_H)continue;
+        for(int x=rect->left;x+step-1<=rect->right;x+=step){
+            int32_t to_x=(x>>read->halve)-read->left;
+            if(to_x<0||to_x>=ART_W)continue;
+            unsigned sum[3]={0,0,0};
+            for(int dy=0;dy<step;dy++)for(int dx=0;dx<step;dx++){
+                const uint8_t *p=rgb+3*((y-rect->top+dy)*w+(x-rect->left+dx));
+                sum[0]+=p[0];sum[1]+=p[1];sum[2]+=p[2];
+            }
+            unsigned n=(unsigned)(step*step);
+            art_pixels[to_y*ART_W+to_x]=rgb565(sum[2]/n,sum[1]/n,sum[0]/n);
+        }
+    }
+    return 1;
+}
+/* The two upper corners take the round of the card, with the colour
+ * behind the card outside it and a soft edge. */
+static void art_corners(uint32_t behind)
+{
+    int radius=CARD_RADIUS;
+    lv_color_t back=lv_color_hex(behind);
+    for(int y=0;y<radius;y++)for(int x=0;x<radius;x++){
+        float dx=radius-(x+0.5f),dy=radius-(y+0.5f);
+        float cover=radius-sqrtf(dx*dx+dy*dy)+0.5f;
+        if(cover>=1)continue;
+        lv_opa_t keep=cover<=0?LV_OPA_TRANSP:(lv_opa_t)(cover*LV_OPA_COVER);
+        for(int side=0;side<2;side++){
+            uint16_t *p=&art_pixels[y*ART_W+(side?ART_W-1-x:x)];
+            lv_color_t was=lv_color_make((uint8_t)(((*p>>11)&0x1F)<<3),(uint8_t)(((*p>>5)&0x3F)<<2),
+                                         (uint8_t)((*p&0x1F)<<3));
+            lv_color_t mixed=lv_color_mix(was,back,keep);
+            *p=rgb565(mixed.red,mixed.green,mixed.blue);
+        }
+    }
+}
+/* The picture into its pixels. False for a picture that does not decode,
+ * that is too small or that is too large. */
+static bool art_decode(void)
+{
+    if(!art_jpeg)return false;
+    if(!art_pixels)art_pixels=lv_malloc(ART_W*ART_H*sizeof *art_pixels);
+    void *pool=lv_malloc(ART_POOL);
+    if(!art_pixels||!pool){lv_free(pool);return false;}
+    memset(art_pixels,0,ART_W*ART_H*sizeof *art_pixels);
+    art_dsc.header.magic=LV_IMAGE_HEADER_MAGIC;
+    art_dsc.header.cf=LV_COLOR_FORMAT_RGB565;
+    art_dsc.header.w=ART_W;
+    art_dsc.header.h=ART_H;
+    art_dsc.header.stride=ART_W*sizeof *art_pixels;
+    art_dsc.data=(const uint8_t *)art_pixels;
+    art_dsc.data_size=ART_W*ART_H*sizeof *art_pixels;
+    art_read_t read={.data=art_jpeg,.size=art_jpeg_size};
+    JDEC jd;
+    bool good=jd_prepare(&jd,art_in,pool,ART_POOL,&read)==JDR_OK;
+    if(good){
+        read.halve=jd.width>=2*ART_W&&jd.height>=2*ART_H;
+        int32_t w=jd.width>>read.halve,h=jd.height>>read.halve;
+        good=w>=ART_W&&h>=ART_H&&jd.width<=ART_LARGEST*ART_W&&jd.height<=ART_LARGEST*ART_H;
+        read.left=(w-ART_W)/2;read.top=(h-ART_H)/2;
+        if(good)good=jd_decomp(&jd,art_out,0)==JDR_OK;
+    }
+    lv_free(pool);
+    if(good)art_corners(BG);
+    return good;
+}
+/* The card of the game with its picture, or with its name at the top. */
+static void art_layout(bool on)
+{
+    if(!art_image||on==art_on)return;
+    art_on=on;
+    set_shown(art_image,on);
+    set_shown(play_head,!on);
+    lv_obj_set_style_border_post(play_box,on,0);
+    name_top=on?ART_H:NAME_TOP;
+    name_room=on?ART_NAME_ROOM:NAME_ROOM;
+    int32_t said=on?ART_ACHIEVEMENTS_Y:ACHIEVEMENTS_Y;
+    lv_obj_set_y(achievements_rule,name_top+name_room);
+    lv_obj_set_y(achievements_said,said);
+    lv_obj_set_y(achievement_count,said+36);
+    char name[WHOLE_ROOM];
+    snprintf(name,sizeof name,"%s",lv_label_get_text(playing_name));
+    name_show(name);
+}
+/* The picture where the PC offers it for the game that runs, and the
+ * screen has it. */
+static void art_show(void)
+{
+    if(!art_image)return;
+    lv_image_cache_drop(&art_dsc);
+    lv_image_set_src(art_image,NULL);
+    if(art_good)lv_image_set_src(art_image,&art_dsc);
+    art_layout(art_good&&last_state_valid&&last_state.online&&last_state.art==art_id);
+}
+#endif
 /* The name of the game, one line or two, in the middle of its room.
  *
  * An LVGL label centres across and not up and down, so a single line
@@ -4176,7 +4375,7 @@ static void name_show(const char *text)
     lv_text_get_size(&size,text,NAME_FONT,0,0,420,LV_TEXT_FLAG_NONE);
     int32_t lines=size.y>line?2:1;
     lv_obj_set_height(playing_name,lines*line);
-    lv_obj_set_y(playing_name,NAME_TOP+(NAME_ROOM-lines*line)/2);
+    lv_obj_set_y(playing_name,NAME_AT+(NAME_SPACE-lines*line)/2);
     set_text(playing_name,text);
 }
 /* The battery of this panel, in the corner of the main screen.
@@ -4294,6 +4493,19 @@ static void pair_show(const panel_state_t *s)
         if(done)lv_obj_add_flag(pair_left,LV_OBJ_FLAG_HIDDEN);else lv_obj_remove_flag(pair_left,LV_OBJ_FLAG_HIDDEN);
     }
 }
+void panel_ui_art(uint32_t id,uint8_t *jpeg,size_t size)
+{
+#ifdef PANEL_BOARD_P4
+    free(art_jpeg);
+    art_jpeg=jpeg;art_jpeg_size=size;art_id=id;
+    art_good=art_decode();
+    if(!art_good){free(art_jpeg);art_jpeg=NULL;art_jpeg_size=0;art_id=0;}
+    art_show();
+#else
+    (void)id;(void)size;
+    free(jpeg);
+#endif
+}
 void panel_ui_update(const panel_state_t *s)
 {
     /* Before the test for a new state: the history moves on without one,
@@ -4409,6 +4621,9 @@ void panel_ui_update(const panel_state_t *s)
         else set_shown(no_drives,false);
     }
     /* The third page. */
+#ifdef PANEL_BOARD_P4
+    art_layout(art_good&&s->online&&s->art==art_id);
+#endif
     if(playing_name)
         name_show(s->online&&s->playing[0]?s->playing:panel_text(TXT_NOTHING_PLAYING));
     /* A dash for nothing to count, the same dash the temperatures show.

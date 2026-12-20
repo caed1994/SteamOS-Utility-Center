@@ -117,6 +117,42 @@ static void pick(char *out,size_t room,const char *const *list,int count)
 }
 static uint64_t big(void){uint64_t v=((uint64_t)rnd()<<32)|rnd();return chance(50)?v>>upto(60):v;}
 
+/* The pictures of a game: the two test pictures of this directory, a part
+ * of one, one with bytes changed, and bytes that are no picture. The walk
+ * runs from the root of the repository; with no file it gives the rest. */
+static uint8_t *art_files[2];
+static size_t art_sizes[2];
+static void art_load(void)
+{
+    static const char *const names[]={"firmware/companion/preview/art-test.jpg",
+                                      "firmware/companion/preview/art-test-large.jpg"};
+    for(int i=0;i<2;i++){
+        FILE *f=fopen(names[i],"rb");
+        if(!f)continue;
+        art_files[i]=malloc(1<<16);
+        art_sizes[i]=fread(art_files[i],1,1<<16,f);
+        fclose(f);
+    }
+}
+static void art_give(void)
+{
+    int kind=upto(5);
+    const uint8_t *from=art_files[kind==1?1:0];
+    size_t whole=art_sizes[kind==1?1:0],size;
+    uint8_t *bytes;
+    if(kind<4&&from){
+        size=kind==2?(size_t)upto((int)whole):whole;
+        bytes=malloc(size+1);
+        memcpy(bytes,from,size);
+        if(kind==3)for(int i=between(1,20);i>0;i--)bytes[upto((int)size)]=(uint8_t)rnd();
+    }else{
+        size=(size_t)upto(4096);
+        bytes=malloc(size+1);
+        for(size_t i=0;i<size;i++)bytes[i]=(uint8_t)rnd();
+        if(size>3&&chance(50)){bytes[0]=0xFF;bytes[1]=0xD8;bytes[2]=0xFF;}
+    }
+    panel_ui_art((uint32_t)between(1,3),bytes,size);
+}
 static void new_state(void)
 {
     int what=upto(100);
@@ -210,6 +246,8 @@ static void new_state(void)
     }
     s.game_mode=chance(50);
     if(chance(60))text(s.playing,sizeof s.playing);else s.playing[0]=0;
+    if(chance(20))s.art=chance(70)?(uint32_t)between(1,3):0;
+    if(chance(15))art_give();
     if(chance(60)){s.achievements_total=1+(int)(rnd()>>(1+upto(31)));s.achievements_done=upto(s.achievements_total+1);
         if(s.achievements_total<1){s.achievements_total=1;s.achievements_done=0;}}
     else s.achievements_total=s.achievements_done=0;
@@ -308,6 +346,7 @@ int main(int argc,char **argv)
     verbose=argc>3;
     lv_init();
     lv_tick_set_cb(tick);
+    art_load();
     display=lv_display_create(480,480);
     lv_display_set_color_format(display,LV_COLOR_FORMAT_XRGB8888);
     lv_display_set_buffers(display,pixels,NULL,sizeof(pixels),LV_DISPLAY_RENDER_MODE_PARTIAL);

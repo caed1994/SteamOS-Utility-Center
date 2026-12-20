@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "panel_alarm.h"
@@ -220,6 +221,9 @@ typedef struct {
      * achievements, or a page the Steam client never wrote. The panel
      * draws those alike, and a zeroed state is already that. */
     int achievements_done, achievements_total;
+    /* The number of the game whose picture the PC offers, or nought. The
+     * wide screen shows the picture once panel_ui_art has it. */
+    uint32_t art;
     panel_drive_t drives[PANEL_DRIVES];
     int drive_count;
     /* The panel itself, and not the controllers above. esp_battery is a
@@ -366,6 +370,11 @@ void panel_ui_history_use(panel_history_t *history);
  * sensor somebody chose for each. */
 void panel_ui_history_tick(const panel_state_t *state, uint32_t now_ms);
 void panel_ui_update(const panel_state_t *state);
+/* The picture of the game "id", a JPEG from the PC, for the card of the
+ * game on the wide screen. The screen keeps the bytes and frees them with
+ * free(), so they must come from malloc or calloc. A picture that does not
+ * decode is dropped. The square screen drops each picture. */
+void panel_ui_art(uint32_t id, uint8_t *jpeg, size_t size);
 void panel_ui_confirm(panel_action_t action);
 /* What the screen shows, in a few words for the log: the page of the band,
  * the settings, a question, or the setup. From the LVGL task only. */

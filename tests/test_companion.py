@@ -849,6 +849,84 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(said["led"], effects)
 
 
+class ArtServiceTest(unittest.TestCase):
+    """The picture of a game, asked the way the panel asks."""
+
+    serve = ServiceTest.serve
+    PICTURE = b"\xff\xd8\xff\xe0" + bytes(range(256)) * 8
+
+    def picture_file(self):
+        handle, path = tempfile.mkstemp(suffix=".jpg")
+        os.write(handle, self.PICTURE)
+        os.close(handle)
+        self.addCleanup(os.remove, path)
+        return path
+
+    def fetch(self, path, signed=True):
+        nonce = self.nonces.issue()
+        headers = {}
+        if signed:
+            headers = {companion.NONCE_HEADER: nonce,
+                       companion.AUTH_HEADER: companion.signature(
+                           TOKEN, "GET", path, nonce, b"")}
+        self.conn.request("GET", path, headers=headers)
+        answer = self.conn.getresponse()
+        return answer, answer.read()
+
+    def test_the_picture_of_a_game_is_sent_as_it_is(self):
+        self.serve()
+        path = self.picture_file()
+        with mock.patch.object(companion.steamapps, "art_path",
+                               return_value=path) as found:
+            answer, body = self.fetch("/v1/art/570")
+        found.assert_called_once_with(570)
+        self.assertEqual(answer.status, 200)
+        self.assertEqual(answer.getheader("Content-Type"), "image/jpeg")
+        self.assertEqual(body, self.PICTURE)
+        self.assertTrue(answer.getheader(companion.NONCE_HEADER))
+
+    def test_a_picture_needs_the_signature(self):
+        self.serve()
+        path = self.picture_file()
+        with mock.patch.object(companion.steamapps, "art_path",
+                               return_value=path):
+            answer, body = self.fetch("/v1/art/570", signed=False)
+        self.assertEqual(answer.status, 401)
+        self.assertNotIn(self.PICTURE, body)
+
+    def test_a_game_with_no_picture_is_not_found(self):
+        self.serve()
+        with mock.patch.object(companion.steamapps, "art_path",
+                               return_value=None):
+            answer, _ = self.fetch("/v1/art/570")
+        self.assertEqual(answer.status, 404)
+
+    def test_a_picture_that_grew_past_the_limit_is_not_sent(self):
+        self.serve()
+        path = self.picture_file()
+        with mock.patch.object(companion.steamapps, "art_path",
+                               return_value=path), \
+                mock.patch.object(companion.steamapps, "ART_LIMIT",
+                                  len(self.PICTURE) - 1):
+            answer, body = self.fetch("/v1/art/570")
+        self.assertEqual(answer.status, 404)
+        self.assertNotIn(self.PICTURE, body)
+
+    def test_only_a_number_names_a_game(self):
+        self.serve()
+        with mock.patch.object(companion.steamapps, "art_path") as found:
+            for path in ("/v1/art/", "/v1/art/abc", "/v1/art/570/x",
+                         "/v1/art/../status", "/v1/art/12345678901"):
+                answer, _ = self.fetch(path)
+                self.assertEqual(answer.status, 404, path)
+        found.assert_not_called()
+
+    def test_the_status_names_the_game_with_a_picture(self):
+        with mock.patch.object(companion.steamapps, "now_playing_art",
+                               return_value=570):
+            self.assertEqual(companion.status()["art"], 570)
+
+
 class BoostTest(unittest.TestCase):
     """Cooling Boost and zero RPM: their state in the status, and their
     presses."""
