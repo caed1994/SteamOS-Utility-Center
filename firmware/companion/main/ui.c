@@ -436,32 +436,6 @@ static lv_obj_t *reading_at(lv_obj_t *parent,int x,int y,int w,const lv_font_t *
 /* A value and its unit after the last space, as "49 °C" or "9.8 / 16.0
  * GB". The wide screen writes the unit into the label beside the number:
  * see reading_at. A text with no unit hides that label. */
-static void set_reading(lv_obj_t *number,const char *text)
-{
-#ifdef PANEL_BOARD_P4
-    lv_obj_t *unit=lv_obj_get_child(lv_obj_get_parent(number),1);
-    const char *space=strrchr(text,' ');
-    if(space&&space[1]&&(space[1]<'0'||space[1]>'9')){
-        char part[48];
-        snprintf(part,sizeof part,"%.*s",(int)(space-text),text);
-        set_text(number,part);
-        set_text(unit,space+1);
-        set_shown(unit,true);
-    }else{
-        set_text(number,text);
-        set_shown(unit,false);
-    }
-#else
-    set_text(number,text);
-#endif
-}
-static void set_readingf(lv_obj_t *number,const char *format,...)
-{
-    char text[64];
-    va_list args;
-    va_start(args,format);vsnprintf(text,sizeof text,format,args);va_end(args);
-    set_reading(number,text);
-}
 /* The pages over the band slide in from the right when they open, and out
  * to the right again when they close.
  *
@@ -481,6 +455,135 @@ static void set_readingf(lv_obj_t *number,const char *format,...)
 #define SLIDE_OUT_MS 220
 static bool slides;
 void panel_ui_slides(bool on){slides=on;}
+#ifdef PANEL_BOARD_P4
+/* A bar and the number of a reading glide to a new value in GLIDE_MS on
+ * the wide screen while the slides are on. The first value of an object,
+ * and an object off the screen, take the value at once. The track of a bar
+ * or the row of a reading tells if it is on the screen, because LVGL sees
+ * no bar of no width. */
+#define GLIDE_MS 300
+static bool may_glide(lv_obj_t *o)
+{
+    bool known=lv_obj_has_flag(o,LV_OBJ_FLAG_USER_1);
+    lv_obj_add_flag(o,LV_OBJ_FLAG_USER_1);
+    return slides&&known&&lv_obj_is_visible(lv_obj_get_parent(o));
+}
+static void glide(lv_obj_t *o,lv_anim_exec_xcb_t step,int32_t from,int32_t to)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a,o);
+    lv_anim_set_exec_cb(&a,step);
+    lv_anim_set_values(&a,from,to);
+    lv_anim_set_duration(&a,GLIDE_MS);
+    lv_anim_set_path_cb(&a,lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+static void glide_width(void *bar,int32_t width){lv_obj_set_width(bar,width);}
+/* The value of a text that is one number, in steps of its last place, and
+ * the count of its places after the point. */
+static bool number_in(const char *text,int32_t *value,int *places)
+{
+    const char *at=text;
+    bool minus=*at=='-';
+    if(minus)at++;
+    if(*at<'0'||*at>'9')return false;
+    int32_t got=0;
+    int after=0;
+    bool point=false;
+    for(;*at;at++){
+        if(*at>='0'&&*at<='9'){
+            if(got>100000000)return false;
+            got=got*10+(*at-'0');
+            if(point)after++;
+        }else if(*at=='.'&&!point&&at[1]>='0'&&at[1]<='9')point=true;
+        else return false;
+    }
+    *value=minus?-got:got;
+    *places=after;
+    return true;
+}
+static void say_number(char *out,size_t room,int32_t value,int places)
+{
+    if(!places){snprintf(out,room,"%ld",(long)value);return;}
+    long whole=labs((long)value);
+    snprintf(out,room,"%s%ld.%ld",value<0?"-":"",whole/10,whole%10);
+}
+static void count_whole(void *number,int32_t value)
+{
+    char text[24];
+    say_number(text,sizeof text,value,0);
+    set_text(number,text);
+}
+static void count_tenths(void *number,int32_t value)
+{
+    char text[24];
+    say_number(text,sizeof text,value,1);
+    set_text(number,text);
+}
+#endif
+/* A bar at a new width. */
+static void bar_to(lv_obj_t *bar,int32_t width)
+{
+#ifdef PANEL_BOARD_P4
+    lv_anim_t *going=lv_anim_get(bar,glide_width);
+    if(going&&going->end_value==width)return;
+    lv_anim_delete(bar,glide_width);
+    int32_t was=lv_obj_get_style_width(bar,0);
+    if(may_glide(bar)&&was!=width){glide(bar,glide_width,was,width);return;}
+#endif
+    lv_obj_set_width(bar,width);
+}
+#ifdef PANEL_BOARD_P4
+/* The number of a reading at a new text. A number counts to a new number
+ * with the same count of places, one or none. Each other text comes at
+ * once. */
+static void count_to(lv_obj_t *number,const char *text)
+{
+    static const lv_anim_exec_xcb_t steps[]={count_whole,count_tenths};
+    int32_t to=0,from=0;
+    int places=0,were=0;
+    char again[24];
+    bool counts=number_in(text,&to,&places)&&places<=1&&
+                number_in(lv_label_get_text(number),&from,&were)&&were==places;
+    if(counts){
+        say_number(again,sizeof again,to,places);
+        counts=strcmp(again,text)==0;
+    }
+    lv_anim_t *going=lv_anim_get(number,steps[places<=1?places:0]);
+    if(counts&&going&&going->end_value==to)return;
+    lv_anim_delete(number,count_whole);
+    lv_anim_delete(number,count_tenths);
+    if(may_glide(number)&&counts&&from!=to){glide(number,steps[places],from,to);return;}
+    set_text(number,text);
+}
+#endif
+static void set_reading(lv_obj_t *number,const char *text)
+{
+#ifdef PANEL_BOARD_P4
+    lv_obj_t *unit=lv_obj_get_child(lv_obj_get_parent(number),1);
+    const char *space=strrchr(text,' ');
+    if(space&&space[1]&&(space[1]<'0'||space[1]>'9')){
+        char part[48];
+        snprintf(part,sizeof part,"%.*s",(int)(space-text),text);
+        count_to(number,part);
+        set_text(unit,space+1);
+        set_shown(unit,true);
+    }else{
+        count_to(number,text);
+        set_shown(unit,false);
+    }
+#else
+    set_text(number,text);
+#endif
+}
+static void set_readingf(lv_obj_t *number,const char *format,...)
+{
+    char text[64];
+    va_list args;
+    va_start(args,format);vsnprintf(text,sizeof text,format,args);va_end(args);
+    set_reading(number,text);
+}
 /* One step of a slide.
  *
  * lv_obj_set_x marks the place that the page leaves and the place that it
@@ -1443,7 +1546,7 @@ static void pads_show(const panel_state_t *s)
         }else{
             set_shown(pad_tracks[i],true);
             set_shown(pad_unknown[i],false);
-            lv_obj_set_width(pad_bars[i],PAD_BAR_WIDTH*pad->battery/100);
+            bar_to(pad_bars[i],PAD_BAR_WIDTH*pad->battery/100);
         }
     }
 }
@@ -1571,7 +1674,7 @@ static void use_show(int row,const char *words,int64_t part,int64_t whole)
 {
     set_text(use_values[row],words[0]?words:"--");
     int width=whole>0&&part>0?(int)(LV_MIN(part,whole)*USE_BAR_WIDTH/whole):0;
-    lv_obj_set_width(use_bars[row],width);
+    bar_to(use_bars[row],width);
     bool full=row>=USE_MEMORY&&nearly_full(part,whole);
     set_bg(use_bars[row],full?RED:ACCENT);
     set_text_colour(use_values[row],full?RED:TEXT);
@@ -1843,7 +1946,7 @@ static void card_show(const panel_state_t *s)
     if(s->online&&s->gpu_load>=0){
         set_readingf(gpu_load_value,"%d %%",s->gpu_load);
         set_shown(gpu_load_track,true);
-        lv_obj_set_width(gpu_load_bar,GPU_BAR_WIDTH*(s->gpu_load>100?100:s->gpu_load)/100);
+        bar_to(gpu_load_bar,GPU_BAR_WIDTH*(s->gpu_load>100?100:s->gpu_load)/100);
     }else{
         set_reading(gpu_load_value,"--");
         set_shown(gpu_load_track,false);
@@ -1858,7 +1961,7 @@ static void card_show(const panel_state_t *s)
         snprintf(said,sizeof said,"%s / %s",used,total);
         set_reading(vram_value,said);
         set_shown(vram_track,true);
-        lv_obj_set_width(vram_bar,(int32_t)(GPU_BAR_WIDTH*s->vram_used/s->vram_total));
+        bar_to(vram_bar,(int32_t)(GPU_BAR_WIDTH*s->vram_used/s->vram_total));
 #ifdef PANEL_BOARD_P4
         bool full=nearly_full((int64_t)s->vram_used,(int64_t)s->vram_total);
         set_bg(vram_bar,full?RED:ACCENT);
@@ -1873,7 +1976,7 @@ static void card_show(const panel_state_t *s)
     if(s->online&&s->gpu_mhz>=0&&s->gpu_mhz_max>0){
         int mhz=s->gpu_mhz>s->gpu_mhz_max?s->gpu_mhz_max:s->gpu_mhz;
         set_shown(gpu_clock_track,true);
-        lv_obj_set_width(gpu_clock_bar,GPU_BAR_WIDTH*mhz/s->gpu_mhz_max);
+        bar_to(gpu_clock_bar,GPU_BAR_WIDTH*mhz/s->gpu_mhz_max);
     }else{
         set_shown(gpu_clock_track,false);
     }
@@ -2003,7 +2106,7 @@ static void sensor_load(lv_obj_t *bar,int percent)
 {
     if(!bar)return;
     percent=percent<0?0:percent>100?100:percent;
-    lv_obj_set_width(bar,SENSOR_BAR_W*percent/100);
+    bar_to(bar,SENSOR_BAR_W*percent/100);
 }
 #endif
 static lv_obj_t *sensor_reading(lv_obj_t *field,int from,const lv_image_dsc_t *sign,
@@ -4293,7 +4396,7 @@ void panel_ui_update(const panel_state_t *s)
         uint64_t total=s->drives[i].total;
         uint64_t used=total>s->drives[i].free?total-s->drives[i].free:0;
         int width=total?(int)((used*DRIVE_BAR_WIDTH)/total):0;
-        lv_obj_set_width(drive_bars[i],width);
+        bar_to(drive_bars[i],width);
         /* Red where a drive is nearly full, which is the one thing about a
          * drive somebody wants to see without reading. What is left says it
          * in red too: in the red accent every bar is red. */

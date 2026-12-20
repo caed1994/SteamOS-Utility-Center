@@ -40,6 +40,7 @@
 //   middle line.
 #include <assert.h>
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include "lvgl.h"
@@ -625,6 +626,62 @@ static void check_modern(void)
 }
 static void flush(lv_display_t *display,const lv_area_t *a,uint8_t *data){(void)a;(void)data;lv_display_flush_ready(display);}
 static uint8_t pixels[PANEL_SCREEN_W*PANEL_SCREEN_H*4];
+/* Time goes on by "ms", and each animation takes its step. */
+static void steps(int ms){for(int i=0;i<ms;i+=10){lv_tick_inc(10);lv_anim_refr_now();}}
+static int number_of(lv_obj_t *o){return atoi(lv_label_get_text(o));}
+/* While the slides are on, a bar and the number of a reading glide to a
+ * new value in 300 ms. The first value comes at once, and the same value
+ * again does not start the glide again. */
+static void check_glide(void)
+{
+    panel_palette_t colours=panel_palette(0,0);
+    panel_settings_t settings={.brightness=70,.sound_volume=30};
+    panel_ui_slides(true);
+    panel_ui_create(NULL,NULL,NULL,&settings);
+    lv_obj_update_layout(lv_screen_active());
+    panel_state_t state=near_limits();
+    state.cpu_temp=40;state.pc.cpu_load=10;
+    panel_ui_update(&state);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *foot=on_screen(label(lv_screen_active(),"GPU-WATT"));
+    lv_obj_t *bars[4];
+    assert(with_bg(foot,6,colours.accent,bars,4)==2);
+    lv_obj_t *cpu=reading(foot,"40","°C");
+    assert(cpu&&lv_obj_get_width(bars[0])==273*10/100);
+    /* A new value: at the old one first, then between, then there. */
+    state.cpu_temp=80;state.pc.cpu_load=90;
+    panel_ui_update(&state);
+    lv_obj_update_layout(lv_screen_active());
+    assert(number_of(cpu)==40&&lv_obj_get_width(bars[0])==273*10/100);
+    steps(150);
+    lv_obj_update_layout(lv_screen_active());
+    int32_t half=lv_obj_get_width(bars[0]);
+    assert(number_of(cpu)>40&&number_of(cpu)<80&&half>273*10/100&&half<273*90/100);
+    state.gpu_watts++;
+    panel_ui_update(&state);
+    steps(160);
+    lv_obj_update_layout(lv_screen_active());
+    assert(reading(foot,"80","°C")==cpu&&lv_obj_get_width(bars[0])==273*90/100);
+    unit_beside(cpu,colours.muted);
+    /* A bar with no width glides as well. */
+    state.pc.cpu_load=0;state.cpu_temp=60;
+    panel_ui_update(&state);
+    steps(400);
+    lv_obj_update_layout(lv_screen_active());
+    assert(lv_obj_get_width(bars[0])==0);
+    state.pc.cpu_load=50;state.cpu_temp=61;
+    panel_ui_update(&state);
+    steps(150);
+    lv_obj_update_layout(lv_screen_active());
+    half=lv_obj_get_width(bars[0]);
+    assert(half>0&&half<273*50/100);
+    steps(200);
+    /* A text that is no number comes at once. */
+    state.online=false;
+    panel_ui_update(&state);
+    assert(reading(foot,"--","°C")==cpu);
+    panel_ui_slides(false);
+}
 int main(void)
 {
     lv_init();
@@ -731,9 +788,11 @@ int main(void)
     assert(check_side(panel_ui_self_open,&state,false)>=6);
     check_look();
     check_modern();
+    check_glide();
     printf("OK: %d places of the band, two pages each, one gap of %d between each two cards, "
            "the time clear of the head, the wait for a buffer on the page of the panel, "
            "the pages over the start screen in two columns, and the look of the wide screen, "
-           "with its tint, its pills, its units, its greyed buttons and its colours near a limit, in each theme and each accent.\n",checked,GAP);
+           "with its tint, its pills, its units, its greyed buttons and its colours near a limit, in each theme and each accent, "
+           "and bars and numbers that glide to a new value.\n",checked,GAP);
     return 0;
 }
