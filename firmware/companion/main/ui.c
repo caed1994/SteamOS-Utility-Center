@@ -405,6 +405,63 @@ static void set_shown(lv_obj_t *o,bool shown)
     if(shown)lv_obj_remove_flag(o,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
 }
+#ifdef PANEL_BOARD_P4
+/* A reading on the wide screen: the number large, and its unit smaller
+ * and muted beside it on the same base line. The two are a row as wide as
+ * their words, at "align" in a room of "w". The number is the label that
+ * reading_at returns, and set_reading writes both. */
+#define UNIT_GAP 4
+static lv_obj_t *reading_at(lv_obj_t *parent,int x,int y,int w,const lv_font_t *font,uint32_t colour,
+                            const lv_font_t *unit_font,lv_flex_align_t align)
+{
+    lv_obj_t *row=lv_obj_create(parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_pos(row,x,y);
+    lv_obj_set_size(row,w,lv_font_get_line_height(font));
+    lv_obj_remove_flag(row,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(row,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_flex_flow(row,LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row,align,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(row,UNIT_GAP,0);
+    lv_obj_t *number=text_at(row,"--",0,0,w,font,colour);
+    lv_obj_set_width(number,LV_SIZE_CONTENT);
+    lv_obj_t *unit=text_at(row,"",0,0,w,unit_font,MUTED);
+    lv_obj_set_width(unit,LV_SIZE_CONTENT);
+    /* Flex sets the feet of the two boxes level, so the room under the
+     * base line of the unit grows to that of the number. */
+    lv_obj_set_style_pad_bottom(unit,font->base_line-unit_font->base_line,0);
+    lv_obj_add_flag(unit,LV_OBJ_FLAG_HIDDEN);
+    return number;
+}
+#endif
+/* A value and its unit after the last space, as "49 °C" or "9.8 / 16.0
+ * GB". The wide screen writes the unit into the label beside the number:
+ * see reading_at. A text with no unit hides that label. */
+static void set_reading(lv_obj_t *number,const char *text)
+{
+#ifdef PANEL_BOARD_P4
+    lv_obj_t *unit=lv_obj_get_child(lv_obj_get_parent(number),1);
+    const char *space=strrchr(text,' ');
+    if(space&&space[1]&&(space[1]<'0'||space[1]>'9')){
+        char part[48];
+        snprintf(part,sizeof part,"%.*s",(int)(space-text),text);
+        set_text(number,part);
+        set_text(unit,space+1);
+        set_shown(unit,true);
+    }else{
+        set_text(number,text);
+        set_shown(unit,false);
+    }
+#else
+    set_text(number,text);
+#endif
+}
+static void set_readingf(lv_obj_t *number,const char *format,...)
+{
+    char text[64];
+    va_list args;
+    va_start(args,format);vsnprintf(text,sizeof text,format,args);va_end(args);
+    set_reading(number,text);
+}
 /* The pages over the band slide in from the right when they open, and out
  * to the right again when they close.
  *
@@ -530,6 +587,22 @@ static lv_obj_t *panel(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color,b
     }
     return o;
 }
+#ifdef PANEL_BOARD_P4
+/* A pill of the head: round, in the face of a button, as wide as what is
+ * in it, with its parts in a row on its middle line. See PILL_HIGH. */
+static lv_obj_t *pill_in(lv_obj_t *parent)
+{
+    lv_obj_t *pill=panel(parent,0,0,PILL_SIDE,PILL_HIGH,BUTTON,false);
+    lv_obj_set_width(pill,LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(pill,LV_RADIUS_CIRCLE,0);
+    lv_obj_set_style_pad_hor(pill,PILL_SIDE,0);
+    lv_obj_set_flex_flow(pill,LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(pill,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(pill,PILL_GAP,0);
+    lv_obj_remove_flag(pill,LV_OBJ_FLAG_CLICKABLE);
+    return pill;
+}
+#endif
 /* A page over the start screen: the settings, the order, the controllers,
  * the PC and the panel. Each is made for a column of 480. The wide screen
  * puts the column in its middle, or two columns side by side, a card and
@@ -628,6 +701,12 @@ static lv_obj_t *button(lv_obj_t *parent,const char *caption,int x,int y,int w,i
     lv_obj_set_style_border_opa(b,EDGE_OPA,0);
     lv_obj_set_style_shadow_width(b,0,0);lv_obj_set_style_pad_all(b,0,0);
     lv_obj_set_style_opa(b,LV_OPA_40,LV_STATE_DISABLED);
+#ifdef PANEL_BOARD_P4
+    /* A greyed button keeps its own face and words and fades with them.
+     * The theme of LVGL mixes a greyed one half with grey, which is a light
+     * block on a dark card. */
+    lv_obj_set_style_recolor_opa(b,LV_OPA_TRANSP,LV_STATE_DISABLED);
+#endif
     if(caption[0]){lv_obj_t *l=lv_label_create(b);lv_label_set_text(l,caption);lv_obj_center(l);}
     lv_obj_set_ext_click_area(b,BUTTON_REACH);
     lv_obj_add_event_cb(b,cb,LV_EVENT_CLICKED,(void *)data);return b;
@@ -1290,6 +1369,9 @@ static void pads_head(const panel_state_t *s)
          * head says that there is none. The second is there only for a
          * second controller. */
         bool shown=i==0||i<count;
+#ifdef PANEL_BOARD_P4
+        set_shown(lv_obj_get_parent(pad_values[i]),shown);
+#else
         if(shown){
             set_shown(pad_icons[i],true);
             set_shown(pad_values[i],true);
@@ -1297,6 +1379,7 @@ static void pads_head(const panel_state_t *s)
             set_shown(pad_icons[i],false);
             set_shown(pad_values[i],false);
         }
+#endif
         char said[24];
         if(i<count)pad_level(said,sizeof said,&s->pads[i]);
         else snprintf(said,sizeof said,"-- %%");
@@ -1622,8 +1705,8 @@ static void temperatures_show(const panel_state_t *s)
 {
     int cpu=sensor_shown(s->cpu_sensors,s->cpu_sensor_count,local.cpu_sensor,s->cpu_temp);
     int gpu=sensor_shown(s->gpu_sensors,s->gpu_sensor_count,local.gpu_sensor,s->gpu_temp);
-    if(s->online&&cpu>=0)set_textf(cpu_value,"%d °C",cpu);else set_text(cpu_value,"-- °C");
-    if(s->online&&gpu>=0)set_textf(gpu_value,"%d °C",gpu);else set_text(gpu_value,"-- °C");
+    if(s->online&&cpu>=0)set_readingf(cpu_value,"%d °C",cpu);else set_reading(cpu_value,"-- °C");
+    if(s->online&&gpu>=0)set_readingf(gpu_value,"%d °C",gpu);else set_reading(gpu_value,"-- °C");
 #ifdef PANEL_BOARD_P4
     set_text_colour(cpu_value,s->online?heat_colour(cpu,ACCENT_TEXT):ACCENT_TEXT);
     set_text_colour(gpu_value,s->online?heat_colour(gpu,ACCENT_TEXT):ACCENT_TEXT);
@@ -1758,11 +1841,11 @@ static void card_show(const panel_state_t *s)
 {
     if(!gpu_load_value)return;
     if(s->online&&s->gpu_load>=0){
-        set_textf(gpu_load_value,"%d %%",s->gpu_load);
+        set_readingf(gpu_load_value,"%d %%",s->gpu_load);
         set_shown(gpu_load_track,true);
         lv_obj_set_width(gpu_load_bar,GPU_BAR_WIDTH*(s->gpu_load>100?100:s->gpu_load)/100);
     }else{
-        set_text(gpu_load_value,"--");
+        set_reading(gpu_load_value,"--");
         set_shown(gpu_load_track,false);
     }
     if(s->online&&s->vram_total>0&&s->vram_used<=s->vram_total){
@@ -1773,7 +1856,7 @@ static void card_show(const panel_state_t *s)
         char *unit=strstr(used," GB");
         if(unit)*unit=0;
         snprintf(said,sizeof said,"%s / %s",used,total);
-        set_text(vram_value,said);
+        set_reading(vram_value,said);
         set_shown(vram_track,true);
         lv_obj_set_width(vram_bar,(int32_t)(GPU_BAR_WIDTH*s->vram_used/s->vram_total));
 #ifdef PANEL_BOARD_P4
@@ -1782,11 +1865,11 @@ static void card_show(const panel_state_t *s)
         set_text_colour(vram_value,full?RED:TEXT);
 #endif
     }else{
-        set_text(vram_value,"--");
+        set_reading(vram_value,"--");
         set_shown(vram_track,false);
     }
-    if(s->online&&s->gpu_mhz>=0)set_textf(gpu_clock_value,"%d MHz",s->gpu_mhz);
-    else set_text(gpu_clock_value,"--");
+    if(s->online&&s->gpu_mhz>=0)set_readingf(gpu_clock_value,"%d MHz",s->gpu_mhz);
+    else set_reading(gpu_clock_value,"--");
     if(s->online&&s->gpu_mhz>=0&&s->gpu_mhz_max>0){
         int mhz=s->gpu_mhz>s->gpu_mhz_max?s->gpu_mhz_max:s->gpu_mhz;
         set_shown(gpu_clock_track,true);
@@ -1931,8 +2014,8 @@ static lv_obj_t *sensor_reading(lv_obj_t *field,int from,const lv_image_dsc_t *s
     lv_obj_remove_flag(icon(field,sign,from+SENSOR_SIDE,10,MUTED),LV_OBJ_FLAG_CLICKABLE);
     int32_t text=from+SENSOR_SIDE+(int32_t)sign->header.w+SENSOR_GAP,room=from+SENSOR_FIELD-1-SENSOR_SIDE-text;
     text_at(field,caption,text,15,room,&panel_font_14,MUTED);
-    lv_obj_t *reading=text_at(field,first,text,6,room,&panel_font_24,ACCENT_TEXT);
-    lv_obj_set_style_text_align(reading,LV_TEXT_ALIGN_RIGHT,0);
+    lv_obj_t *reading=reading_at(field,text,6,room,&panel_font_24,ACCENT_TEXT,&panel_font_16,LV_FLEX_ALIGN_END);
+    set_reading(reading,first);
     return reading;
 #else
     int32_t words=LV_MAX(text_width(caption,&panel_font_12),text_width(widest,&panel_font_18));
@@ -3496,14 +3579,8 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
 #ifdef PANEL_BOARD_P4
     /* A pill with the dot of the connection and the name of the PC that
      * answers, in words and not in capitals. See connection_show. */
-    lv_obj_t *pill=panel(pc_area,PILL_X,PILL_Y,PILL_SIDE,PILL_HIGH,BUTTON,false);
-    lv_obj_set_width(pill,LV_SIZE_CONTENT);
-    lv_obj_set_style_radius(pill,LV_RADIUS_CIRCLE,0);
-    lv_obj_set_style_pad_hor(pill,PILL_SIDE,0);
-    lv_obj_set_flex_flow(pill,LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(pill,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(pill,PILL_GAP,0);
-    lv_obj_remove_flag(pill,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *pill=pill_in(pc_area);
+    lv_obj_set_pos(pill,PILL_X,PILL_Y);
     dot=panel(pill,0,0,10,10,palette.offline,false);lv_obj_set_style_radius(dot,LV_RADIUS_CIRCLE,0);
     lv_obj_remove_flag(dot,LV_OBJ_FLAG_CLICKABLE);
     connection=text_at(pill,panel_text(TXT_PC_OFFLINE_NAME),0,0,PILL_WORDS,&panel_font_16,TEXT);
@@ -3532,6 +3609,30 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
      * at the height of the middle of its icon. A tap anywhere on the two
      * opens the page of the controllers, which has room for four. */
     pad_area=head_area(s,PANEL_SCREEN_W-245-HEAD_X,245,pads_clicked);
+#ifdef PANEL_BOARD_P4
+    /* The wide screen puts each controller in a pill as that of the PC,
+     * the pills at the right of the area. pads_head shows and hides each
+     * pill whole. */
+    {
+        lv_obj_t *row=lv_obj_create(pad_area);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_pos(row,0,PILL_Y);
+        lv_obj_set_size(row,245-PILL_X,PILL_HIGH);
+        lv_obj_remove_flag(row,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(row,LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_flex_flow(row,LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(row,PILL_GAP,0);
+        for(int i=0;i<PAD_HEAD;i++){
+            lv_obj_t *pill=pill_in(row);
+            pad_icons[i]=icon(pill,&icon_gamepad_2,0,0,MUTED);
+            lv_obj_remove_flag(pad_icons[i],LV_OBJ_FLAG_CLICKABLE);
+            pad_values[i]=text_at(pill,"-- %",0,0,PAD_VALUE_WIDTH,&panel_font_16,TEXT);
+            lv_obj_set_width(pad_values[i],LV_SIZE_CONTENT);
+            lv_obj_remove_flag(pad_values[i],LV_OBJ_FLAG_CLICKABLE);
+        }
+        lv_obj_add_flag(lv_obj_get_parent(pad_values[1]),LV_OBJ_FLAG_HIDDEN);
+    }
+#else
     {
         int32_t high=lv_font_get_line_height(&panel_font_16);
         for(int i=0;i<PAD_HEAD;i++){
@@ -3544,6 +3645,7 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
         lv_obj_add_flag(pad_icons[1],LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(pad_values[1],LV_OBJ_FLAG_HIDDEN);
     }
+#endif
     line(s,0,57,PANEL_SCREEN_W,1);
     /* The middle band, which scrolls sideways. Seven pages of one screen
      * each, and the head above it and the sensors below it stay where they
@@ -3607,7 +3709,12 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
     line(left,16,PANEL_WIDE(108,116),190,1);
     center_text(card_name(left,NULL,0,0,PANEL_WIDE(TXT_PC_VOLUME,TXT_PC_VOLUME_NAME),12,PANEL_WIDE(131,180),196,
                           &panel_font_14));
-    volume=text_at(left,"-- %",12,PANEL_WIDE(162,217),196,&panel_font_32,TEXT);center_text(volume);
+#ifdef PANEL_BOARD_P4
+    volume=reading_at(left,12,217,196,&panel_font_32,TEXT,&panel_font_20,LV_FLEX_ALIGN_CENTER);
+    set_reading(volume,"-- %");
+#else
+    volume=text_at(left,"-- %",12,162,196,&panel_font_32,TEXT);center_text(volume);
+#endif
     /* Two buttons over the width of the card, and nothing between them.
      * The number was there twice: once in the big label above, and once
      * again in a box between these two, which said the same thing in a
@@ -3737,9 +3844,13 @@ void panel_ui_create(panel_action_cb_t callback,panel_setting_cb_t setting_cb,pa
         int bar_x=GPU_BAR_X+i*GPU_PITCH,room=i==1?GPU_ROOM_MIDDLE:GPU_ROOM_SIDE;
         int text_x=bar_x+GPU_BAR_WIDTH/2-room/2;
         center_text(text_at(gpu_card,panel_text(gpu_names[i]),text_x,PANEL_WIDE(12,18),room,&panel_font_14,MUTED));
-        gpu_values[i]=text_at(gpu_card,"--",text_x,PANEL_WIDE(34,42),room,&panel_font_24,TEXT);
+#ifdef PANEL_BOARD_P4
+        gpu_values[i]=reading_at(gpu_card,text_x,42,room,&panel_font_24,TEXT,&panel_font_16,LV_FLEX_ALIGN_CENTER);
+#else
+        gpu_values[i]=text_at(gpu_card,"--",text_x,34,room,&panel_font_24,TEXT);
         lv_obj_set_height(gpu_values[i],lv_font_get_line_height(&panel_font_24));
         center_text(gpu_values[i]);
+#endif
         *tracks[i]=panel(gpu_card,bar_x,PANEL_WIDE(72,84),GPU_BAR_WIDTH,8,EDGE,false);
         lv_obj_set_style_radius(*tracks[i],LV_RADIUS_CIRCLE,0);
         lv_obj_remove_flag(*tracks[i],LV_OBJ_FLAG_CLICKABLE);
@@ -4120,7 +4231,7 @@ void panel_ui_update(const panel_state_t *s)
     bool audio=s->online&&s->volume>=0;
     set_text(audio_status,!audio?"--":s->muted?panel_text(TXT_MUTED):panel_text(TXT_ACTIVE));
     lv_obj_t *track=lv_obj_get_user_data(audio_toggle);set_bg(track,audio&&!s->muted?ACCENT:EDGE);lv_obj_set_x(audio_knob,audio&&!s->muted?27:3);
-    if(audio)set_textf(volume,"%d %%",s->volume);else set_text(volume,"-- %");
+    if(audio)set_readingf(volume,"%d %%",s->volume);else set_reading(volume,"-- %");
     for(int i=0;i<6;i++){bool enabled=s->online&&(i>=3||audio);if(enabled)lv_obj_remove_state(controls[i],LV_STATE_DISABLED);else lv_obj_add_state(controls[i],LV_STATE_DISABLED);}
     /* One card, two faces. Offline with an address to wake at shows the
      * wake button; anything else shows the three, greyed where they cannot
@@ -4135,7 +4246,7 @@ void panel_ui_update(const panel_state_t *s)
     if(offer_wake){set_shown(wake_button,true);set_shown(wake_what,true);}
     else{set_shown(wake_button,false);set_shown(wake_what,false);}
     temperatures_show(s);
-    if(s->online&&s->gpu_watts>=0)set_textf(power_value,"%d W",s->gpu_watts);else set_text(power_value,"-- W");
+    if(s->online&&s->gpu_watts>=0)set_readingf(power_value,"%d W",s->gpu_watts);else set_reading(power_value,"-- W");
 #ifdef PANEL_BOARD_P4
     sensor_load(sensor_bars[0],s->online?s->pc.cpu_load:-1);
     sensor_load(sensor_bars[1],s->online?s->gpu_load:-1);

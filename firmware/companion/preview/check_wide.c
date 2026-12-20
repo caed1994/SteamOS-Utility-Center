@@ -407,8 +407,52 @@ static unsigned unreadable(lv_obj_t *root,const char *where)
     return bad;
 }
 static bool colour_is(lv_color_t colour,uint32_t rgb){return lv_color_eq(colour,lv_color_hex(rgb));}
-static bool bg_is(lv_obj_t *o,uint32_t rgb){return colour_is(lv_obj_get_style_bg_color(o,0),rgb);}
-static bool words_are(lv_obj_t *o,uint32_t rgb){return colour_is(lv_obj_get_style_text_color(o,0),rgb);}
+static bool bg_is(lv_obj_t *o,uint32_t rgb){assert(o);return colour_is(lv_obj_get_style_bg_color(o,0),rgb);}
+static bool words_are(lv_obj_t *o,uint32_t rgb){assert(o);return colour_is(lv_obj_get_style_text_color(o,0),rgb);}
+/* The number of a reading with its unit beside it. */
+static lv_obj_t *reading(lv_obj_t *root,const char *number,const char *unit)
+{
+    if(lv_obj_has_flag(root,LV_OBJ_FLAG_HIDDEN))return NULL;
+    for(unsigned i=0;i<lv_obj_get_child_count(root);i++){
+        lv_obj_t *child=lv_obj_get_child(root,i);
+        if(i==0&&lv_obj_get_child_count(root)==2&&lv_obj_check_type(child,&lv_label_class)&&
+           strcmp(lv_label_get_text(child),number)==0){
+            lv_obj_t *beside=lv_obj_get_child(root,1);
+            if(lv_obj_check_type(beside,&lv_label_class)&&strcmp(lv_label_get_text(beside),unit)==0)return child;
+        }
+        lv_obj_t *f=reading(child,number,unit);
+        if(f)return f;
+    }
+    return NULL;
+}
+/* Count the greyed buttons, and those that the theme mixes with grey. */
+static void greyed(lv_obj_t *root,unsigned *all,unsigned *grey)
+{
+    if(lv_obj_check_type(root,&lv_button_class)&&lv_obj_has_state(root,LV_STATE_DISABLED)){
+        (*all)++;
+        if(lv_obj_get_style_recolor_opa(root,0)>LV_OPA_TRANSP)(*grey)++;
+    }
+    for(unsigned i=0;i<lv_obj_get_child_count(root);i++)greyed(lv_obj_get_child(root,i),all,grey);
+}
+/* The line that the letters of a label stand on. */
+static int32_t base_of(lv_obj_t *o)
+{
+    lv_area_t a;
+    lv_obj_get_content_coords(o,&a);
+    const lv_font_t *font=lv_obj_get_style_text_font(o,0);
+    return a.y1+font->line_height-font->base_line;
+}
+/* A unit is smaller than its number, muted, close to it, and stands on
+ * the same line. */
+static void unit_beside(lv_obj_t *number,uint32_t muted)
+{
+    assert(number);
+    lv_obj_t *unit=lv_obj_get_child(lv_obj_get_parent(number),1);
+    assert(!lv_obj_has_flag(unit,LV_OBJ_FLAG_HIDDEN)&&words_are(unit,muted));
+    assert(lv_obj_get_style_text_font(unit,0)->line_height<lv_obj_get_style_text_font(number,0)->line_height);
+    assert(base_of(unit)==base_of(number));
+    assert(area(unit).x1-area(number).x2-1==4);
+}
 /* A state with a value near each limit: a hot processor, a hotter card,
  * a controller that is nearly flat and one that is flat, a memory and a
  * VRAM that are nearly full, and a profile of the CPU that is on. */
@@ -427,8 +471,9 @@ static panel_state_t near_limits(void)
     return s;
 }
 /* The look of the wide screen after its modern pass: a choice that is on
- * in the tint, the name of the PC in a pill in the head, and the colours
- * of a value near its limit. */
+ * in the tint, the name of the PC and the controllers in pills in the head,
+ * small units, greyed buttons that only fade, and the colours of a value
+ * near its limit. */
 static void check_modern(void)
 {
     panel_palette_t colours=panel_palette(0,0);
@@ -486,18 +531,49 @@ static void check_modern(void)
     /* The colours of a value near its limit, and of one that is not. */
     state=near_limits();
     panel_ui_update(&state);
-    assert(words_are(label(lv_screen_active(),"85 °C"),colours.warn));
-    assert(words_are(label(lv_screen_active(),"95 °C"),colours.red));
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *hot=reading(lv_screen_active(),"85","°C");
+    assert(hot&&words_are(hot,colours.warn));
+    unit_beside(hot,colours.muted);
+    assert(words_are(reading(lv_screen_active(),"95","°C"),colours.red));
     assert(words_are(label(lv_screen_active(),"15 %"),colours.warn));
     assert(words_are(label(lv_screen_active(),"8 %"),colours.red));
     state.cpu_temp=84;state.gpu_temp=94;
     panel_ui_update(&state);
-    assert(words_are(label(lv_screen_active(),"84 °C"),colours.accent_text));
-    assert(words_are(label(lv_screen_active(),"94 °C"),colours.warn));
-    lv_obj_t *vram=label(band,"15.0 / 16.0 GB");
+    assert(words_are(reading(lv_screen_active(),"84","°C"),colours.accent_text));
+    assert(words_are(reading(lv_screen_active(),"94","°C"),colours.warn));
+    lv_obj_t *vram=reading(band,"15.0 / 16.0","GB");
     assert(vram&&words_are(vram,colours.red));
+    unit_beside(vram,colours.muted);
     lv_obj_t *bars[3];
-    assert(with_bg(lv_obj_get_parent(vram),8,colours.red,bars,3)==1);
+    assert(with_bg(lv_obj_get_parent(lv_obj_get_parent(vram)),8,colours.red,bars,3)==1);
+    /* The other readings: the power of the card and the volume of the PC. A
+     * reading with no unit hides the place of the unit. */
+    unit_beside(reading(lv_screen_active(),"78","W"),colours.muted);
+    unit_beside(reading(band,"42","%"),colours.muted);
+    state.online=false;panel_ui_update(&state);
+    lv_obj_update_layout(lv_screen_active());
+    unit_beside(reading(band,"--","%"),colours.muted);
+    /* A greyed button only fades, and keeps its own face and words. */
+    unsigned all=0,grey=0;
+    greyed(lv_screen_active(),&all,&grey);
+    assert(all>=4&&grey==0);
+    state=near_limits();panel_ui_update(&state);
+    /* The controllers in the head: one pill for each of the first two, with
+     * the middle of the pill of the PC, side by side at the right. */
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *first=lv_obj_get_parent(label(lv_screen_active(),"15 %"));
+    lv_obj_t *second=lv_obj_get_parent(label(lv_screen_active(),"8 %"));
+    lv_area_t one=area(first),two=area(second);
+    assert(lv_obj_get_style_radius(first,0)==LV_RADIUS_CIRCLE&&bg_is(first,colours.button)&&bg_is(second,colours.button));
+    assert(one.y1+one.y2==p.y1+p.y2&&two.y1+two.y2==p.y1+p.y2&&one.y2-one.y1==p.y2-p.y1);
+    assert(two.x1-one.x2-1==10&&one.x1>PANEL_SCREEN_W/2&&two.x2+p.x1==PANEL_SCREEN_W-1);
+    assert(lv_obj_check_type(lv_obj_get_child(first,0),&lv_image_class));
+    state.pad_count=1;panel_ui_update(&state);
+    assert(!lv_obj_has_flag(first,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(second,LV_OBJ_FLAG_HIDDEN));
+    state.pad_count=0;panel_ui_update(&state);
+    assert(label(first,"-- %")&&lv_obj_has_flag(second,LV_OBJ_FLAG_HIDDEN));
+    state=near_limits();panel_ui_update(&state);
     panel_ui_pads_open();
     lv_obj_update_layout(lv_screen_active());
     lv_obj_t *page=lv_obj_get_child(lv_screen_active(),-1);
@@ -658,6 +734,6 @@ int main(void)
     printf("OK: %d places of the band, two pages each, one gap of %d between each two cards, "
            "the time clear of the head, the wait for a buffer on the page of the panel, "
            "the pages over the start screen in two columns, and the look of the wide screen, "
-           "with its tint, its pill and its colours near a limit, in each theme and each accent.\n",checked,GAP);
+           "with its tint, its pills, its units, its greyed buttons and its colours near a limit, in each theme and each accent.\n",checked,GAP);
     return 0;
 }
