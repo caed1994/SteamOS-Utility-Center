@@ -82,7 +82,7 @@ static uint32_t battery_colour(int level,bool charging,uint32_t otherwise)
     return level<=EMPTY_BATTERY?RED:level<=LOW_BATTERY?WARN:otherwise;
 }
 /* A memory with a tenth of it or less free, as a drive. */
-static bool nearly_full(int64_t part,int64_t whole){return whole>0&&part*10>=whole*9;}
+static bool nearly_full(int64_t part,int64_t whole){return whole>0&&part>=whole-whole/10;}
 #endif
 
 static lv_obj_t *connection,*dot,*audio_status,*audio_toggle,*audio_knob,*volume,*brightness_label,*sleep_label,*message;
@@ -1673,7 +1673,7 @@ static void say_used(char *out,size_t room,uint64_t used,uint64_t total)
 static void use_show(int row,const char *words,int64_t part,int64_t whole)
 {
     set_text(use_values[row],words[0]?words:"--");
-    int width=whole>0&&part>0?(int)(LV_MIN(part,whole)*USE_BAR_WIDTH/whole):0;
+    int width=whole>0&&part>0?(int)((double)LV_MIN(part,whole)*USE_BAR_WIDTH/whole):0;
     bar_to(use_bars[row],width);
     bool full=row>=USE_MEMORY&&nearly_full(part,whole);
     set_bg(use_bars[row],full?RED:ACCENT);
